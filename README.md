@@ -47,13 +47,18 @@ Google Reader style: `j`/`k` next/previous article, `space` page/next,
 from the web page and shows it in the reader (cached after the first fetch);
 `E` makes a feed always do this.
 
-**Images** are drawn inline in terminals with sixel graphics (foot, WezTerm,
-recent xterm, …), detected automatically. Elsewhere — including inside tmux —
-they show as `▣` placeholders. Set `TUIRSS_IMAGES=0` to turn them off.
+**Images** are drawn inline with whatever your terminal supports, detected
+automatically: Kitty graphics (kitty, Ghostty), iTerm2 images, or sixel (foot).
+Other terminals, such as Alacritty, show a coarser version made of colored
+blocks. Set `TUIRSS_IMAGES=0` to show `▣` placeholders instead.
 
 **Animations:** the reader scrolls smoothly, and articles that arrive while
 you're reading pulse briefly as the unread counts count up. Set
 `animations = false` in the config to turn both off.
+
+**Notifications:** set `notifications = true` in the config to hear about
+articles that arrive while tuirss is open and you're in another window. Your
+terminal has to support them (foot, Ghostty and kitty do).
 
 **Unread sparklines** show when your unread articles were published, one bar
 per day with today on the right: the last 7 days beside each feed and folder

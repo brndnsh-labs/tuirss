@@ -4,18 +4,36 @@ import (
 	"fmt"
 	"os/exec"
 	"runtime"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 )
+
+// resizeSettle is how long after the last resize the screen is drawn once more,
+// with the terminal's scroll region reset. Bubble Tea scrolls by setting a
+// region and then setting it back to the full height it knows of. If the window
+// grows just then, as when a new window gets tiled, the terminal is left with
+// a region that's too short, and later frames scroll inside it.
+const resizeSettle = 300 * time.Millisecond
+
+// resetScrollRegion saves and restores the cursor, which DECSTBM moves.
+const resetScrollRegion = ansi.SaveCursor + "\x1b[r" + ansi.RestoreCursor
+
+type resizeSettledMsg struct{ n int }
 
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.cmds = m.cmds[:0]
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		if m.width != 0 && (msg.Width != m.width || msg.Height != m.height) {
-			m.queryTerminal() // the font size may have changed too
-		}
 		m.width, m.height = msg.Width, msg.Height
+		m.resizes++
+		n := m.resizes
+		m.do(tea.Tick(resizeSettle, func(time.Time) tea.Msg { return resizeSettledMsg{n} }))
+	case resizeSettledMsg:
+		if msg.n == m.resizes {
+			m.do(tea.Sequence(tea.Raw(resetScrollRegion), tea.ClearScreen))
+		}
 	case tea.KeyPressMsg:
 		if quit := m.handleKey(msg); quit {
 			return m, tea.Quit
@@ -46,14 +64,13 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.animStep()
 	case imageLoadedMsg:
 		m.imageLoaded(msg)
-	case imagePassMsg:
-		m.imagePass(msg)
-	case imageDrawMsg:
-		m.imageDraw(msg)
+	case tea.ImageSupportMsg:
+		m.imageSupport(msg)
+	case tea.FocusMsg:
+		m.blurred = false
+	case tea.BlurMsg:
+		m.blurred = true
 	default:
-		if m.terminalReply(msg) {
-			break
-		}
 		if m.searching {
 			var cmd tea.Cmd
 			m.search, cmd = m.search.Update(msg)
@@ -74,7 +91,6 @@ func (m *Model) settle() {
 		m.gfx.place = m.gfx.place[:0]
 	}
 	m.ensureReader()
-	m.scheduleImages()
 }
 
 func (m *Model) handleKey(msg tea.KeyPressMsg) (quit bool) {

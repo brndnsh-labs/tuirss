@@ -23,9 +23,11 @@
 
 ## After v1
 
+- [x] Kitty graphics, iTerm2 images and a block-character fallback, besides sixel
+- [x] Desktop notifications for new articles (`notifications = true`)
 - Manage subscriptions and folders from inside the TUI
 - `:` command palette (`:subscribe`, `:import`, `:unsubscribe`, …)
-- Full-screen image viewer (zoom into a comic); Kitty graphics protocol
+- Full-screen image viewer (zoom into a comic)
 - Pipe an article to a command (`|` → `$PAGER`, summarizer, notes script)
 - Follow permanent redirects (301/308) by updating the stored feed URL
 - Item retention / pruning of old read items

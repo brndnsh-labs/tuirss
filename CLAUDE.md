@@ -28,13 +28,18 @@ User docs: README.md. Release process: RELEASING.md. Plans: ROADMAP.md.
 - **Migrations** are embedded files, `internal/store/migrations/NNNN_name.sql`.
   Add a new numbered file; never edit one that has shipped. Go code that must
   run after a migration goes in `migrationHooks`.
-- **Inline images** are sixel graphics written with `tea.Raw`, outside
-  Bubble Tea's renderer. Read the comment at the top of
-  `internal/tui/images.go` before changing layout, scrolling or overlays:
-  anything that moves the reader must keep `desiredImages`/`scheduleImages`
-  correct.
+- **Inline images** are drawn by Bubble Tea (`View.Images`), which picks the
+  terminal's protocol. `viewImages` in `internal/tui/images.go` places them for
+  each frame. They sit on top of the text, so overlays must hide them.
 - **Theme colors** are ANSI palette indexes (`internal/tui/styles.go`), so
   tuirss follows the terminal's theme. Don't hard-code RGB colors.
+- **Redrawing the open article in place** is `readerStale = true`. Clearing
+  `readerKey` sends the reader back to the top.
+- **Upgrading `modernc.org/sqlite`:** keep `modernc.org/libc` at exactly the
+  version sqlite's own go.mod names, even when a newer one exists.
+- **Feed items without a GUID** are identified by their link, so a parser
+  change that alters links brings old articles back as unread. Compare before
+  and after on real feeds when upgrading gofeed.
 - Charm libraries are the v2 modules under `charm.land/…`; their APIs differ
   from the v1 `github.com/charmbracelet/…` docs most examples use.
 

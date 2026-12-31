@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mmcdole/gofeed"
+	"github.com/mmcdole/gofeed/v2"
 
 	"github.com/brndnsh-labs/tuirss/internal/store"
 )
@@ -26,9 +26,6 @@ func convertItems(feed *gofeed.Feed, feedURL string, now time.Time) []store.Item
 	}
 	out := make([]store.Item, 0, len(feed.Items))
 	for _, it := range feed.Items {
-		if it == nil {
-			continue
-		}
 		link := resolve(base, strings.TrimSpace(it.Link))
 		si := store.Item{
 			GUID:    itemKey(it, link),
@@ -39,16 +36,16 @@ func convertItems(feed *gofeed.Feed, feedURL string, now time.Time) []store.Item
 			Content: it.Content,
 		}
 		switch {
-		case it.PublishedParsed != nil:
-			si.PublishedAt = *it.PublishedParsed
-		case it.UpdatedParsed != nil:
-			si.PublishedAt = *it.UpdatedParsed
+		case !it.Published.IsZero():
+			si.PublishedAt = it.Published
+		case !it.Updated.IsZero():
+			si.PublishedAt = it.Updated
 		}
 		if si.PublishedAt.After(now.Add(clockSkew)) {
 			si.PublishedAt = now
 		}
-		if it.UpdatedParsed != nil {
-			si.UpdatedAt = *it.UpdatedParsed
+		if !it.Updated.IsZero() {
+			si.UpdatedAt = it.Updated
 		}
 		out = append(out, si)
 	}
@@ -57,14 +54,14 @@ func convertItems(feed *gofeed.Feed, feedURL string, now time.Time) []store.Item
 
 // itemKey picks a stable identity for an item: its GUID, else its link, else a
 // hash of its content.
-func itemKey(it *gofeed.Item, link string) string {
-	if g := strings.TrimSpace(it.GUID); g != "" {
+func itemKey(it gofeed.Item, link string) string {
+	if g := strings.TrimSpace(it.ID); g != "" {
 		return g
 	}
 	if link != "" {
 		return link
 	}
-	h := sha256.Sum256([]byte(it.Title + "\x00" + it.Published + "\x00" + it.Description))
+	h := sha256.Sum256([]byte(it.Title + "\x00" + it.PublishedRaw + "\x00" + it.Description))
 	return "sha256:" + hex.EncodeToString(h[:16])
 }
 
@@ -79,12 +76,9 @@ func resolve(base *url.URL, link string) string {
 	return u.String()
 }
 
-func authors(it *gofeed.Item) string {
+func authors(it gofeed.Item) string {
 	var names []string
 	for _, p := range it.Authors {
-		if p == nil {
-			continue
-		}
 		if n := strings.TrimSpace(p.Name); n != "" {
 			names = append(names, n)
 		} else if e := strings.TrimSpace(p.Email); e != "" {

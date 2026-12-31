@@ -27,7 +27,7 @@ func (m *Model) ensureReader() {
 	m.reader.SetHeight(l.bodyH)
 	key := fmt.Sprintf("%d:%d:%v:%v:%v:%d:%s", m.open.ID, l.readerW, m.open.Starred,
 		m.wantFull(*m.open), m.fetching[m.open.ID], len(m.open.FullContent), m.open.FullError)
-	if key == m.readerKey {
+	if key == m.readerKey && !m.readerStale {
 		return
 	}
 	sameItem := strings.HasPrefix(m.readerKey, fmt.Sprintf("%d:", m.open.ID))
@@ -36,7 +36,7 @@ func (m *Model) ensureReader() {
 	content, links := m.article(*m.open, l.readerW, l.bodyH)
 	m.reader.SetContent(content)
 	m.links = links
-	m.readerKey = key
+	m.readerKey, m.readerStale = key, false
 	if sameItem {
 		m.reader.SetYOffset(y)
 	} else {
@@ -181,9 +181,9 @@ func (m *Model) viewReader(w, h int) []string {
 	case len(m.feeds) == 0:
 		sub = "add a feed to get started"
 	case unread == 0:
-		sub = fmt.Sprintf("all caught up across %d feeds ✓", len(m.feeds))
+		sub = fmt.Sprintf("all caught up across %s ✓", plural(len(m.feeds), "feed"))
 	default:
-		sub = fmt.Sprintf("%d unread across %d feeds", unread, len(m.feeds))
+		sub = fmt.Sprintf("%d unread across %s", unread, plural(len(m.feeds), "feed"))
 	}
 	hint := m.st.muted.Render("press ") + m.st.key.Render("j") + m.st.muted.Render(" to start reading · ") +
 		m.st.key.Render("?") + m.st.muted.Render(" for keys")

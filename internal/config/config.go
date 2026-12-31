@@ -32,9 +32,12 @@ type Config struct {
 	// RefreshInterval is how often feeds refresh while tuirss is running.
 	RefreshInterval Duration `toml:"refresh_interval"`
 	// Animations turns on smooth scrolling and new-article highlights.
-	Animations bool       `toml:"animations"`
-	Local      Local      `toml:"local"`
-	FreshRSS   []FreshRSS `toml:"freshrss"`
+	Animations bool `toml:"animations"`
+	// Notifications announces new articles on the desktop while another
+	// window has the focus.
+	Notifications bool       `toml:"notifications"`
+	Local         Local      `toml:"local"`
+	FreshRSS      []FreshRSS `toml:"freshrss"`
 }
 
 // Local configures feeds that tuirss fetches itself.
@@ -134,6 +137,11 @@ refresh_interval = "30m"
 
 # Smooth scrolling and a brief highlight for newly arrived articles.
 animations = true
+
+# Desktop notifications for articles that arrive while tuirss is open but you're
+# in another window. Needs a terminal that supports them (foot, Ghostty, kitty,
+# WezTerm, …).
+notifications = false
 
 [local]
 # Feeds tuirss fetches itself. Add them with ` + "`tuirss add <url>`" + ` or
