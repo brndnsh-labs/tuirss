@@ -220,6 +220,28 @@ func TestNormalizeURL(t *testing.T) {
 	}
 }
 
+func TestUnsubscribeDuringSync(t *testing.T) {
+	srv := newServer(t)
+	b, st := newBackend(t)
+	ctx := context.Background()
+	f, _, err := b.Subscribe(ctx, srv.URL+"/rss", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := b.fetcher.Fetch(ctx, f.URL, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.DeleteFeed(ctx, f.ID); err != nil {
+		t.Fatal(err)
+	}
+	var res backend.SyncResult
+	b.apply(ctx, fetchResult{feed: f, resp: resp}, &res)
+	if len(res.Failed) != 0 {
+		t.Errorf("a removed feed was reported as failing: %+v", res.Failed)
+	}
+}
+
 func TestParseUsesPageContext(t *testing.T) {
 	base, _ := url.Parse("https://blog.example/feed.xml")
 	p := page{url: base, contentType: "application/rss+xml; charset=iso-8859-1", body: []byte("<?xml version=\"1.0\"?>" +

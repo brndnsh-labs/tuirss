@@ -173,7 +173,7 @@ func (q ItemQuery) where() (string, []any) {
 const itemSelect = `
 	SELECT i.id, i.feed_id, i.guid, i.remote_id, i.url, i.title, i.author, i.summary, i.content,
 	       i.published_at, i.updated_at, i.fetched_at, i.is_read, i.is_starred,
-	       CASE WHEN f.title = '' THEN f.url ELSE f.title END,
+	       ` + displayTitle + `,
 	       i.full_content, i.full_error, f.full_text
 	FROM items i JOIN feeds f ON f.id = i.feed_id`
 

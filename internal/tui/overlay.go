@@ -18,6 +18,8 @@ func (m *Model) viewOverlay() string {
 		return m.viewHelp()
 	case overlayPicker:
 		return m.viewPicker()
+	case overlayForm:
+		return m.viewForm()
 	}
 	return ""
 }
@@ -50,6 +52,9 @@ var helpSections = []struct {
 		{"g u", "jump to a feed"},
 		{"g a / g s", "all articles / starred"},
 		{"x", "collapse folder"},
+		{"a", "add a feed"},
+		{"R", "rename / move feed"},
+		{"D", "unsubscribe"},
 		{"[ / ]", "previous / next account"},
 		{"g 1-9", "go to account"},
 	}},

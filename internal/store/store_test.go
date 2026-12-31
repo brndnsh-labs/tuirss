@@ -391,3 +391,75 @@ func TestUnreadSince(t *testing.T) {
 		t.Errorf("other account = %v", other)
 	}
 }
+
+func TestEditFeed(t *testing.T) {
+	s, _ := open(t)
+	ctx := context.Background()
+	if err := s.EnsureAccount(ctx, Account{ID: "local", Kind: KindLocal, Name: "Local"}); err != nil {
+		t.Fatal(err)
+	}
+	f, err := s.AddFeed(ctx, Feed{AccountID: "local", URL: "https://a.example/feed", Title: "Publisher's name"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.EditFeed(ctx, f, "Mine", "Blogs"); err != nil {
+		t.Fatal(err)
+	}
+	// A fetch brings the publisher's title again; the user's name stays.
+	if err := s.RecordFetch(ctx, f.ID, FetchState{FetchedAt: time.Now(), Title: "Publisher's new name"}); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := s.Feed(ctx, f.ID)
+	if got.DisplayTitle() != "Mine" || got.Title != "Publisher's new name" || got.FolderName != "Blogs" {
+		t.Errorf("after rename and fetch: %+v", got)
+	}
+	if _, err := s.UpsertItems(ctx, f.ID, []Item{{GUID: "1", Title: "Hi"}}); err != nil {
+		t.Fatal(err)
+	}
+	if items, _ := s.Items(ctx, ItemQuery{FeedID: f.ID}); len(items) != 1 || items[0].FeedTitle != "Mine" {
+		t.Errorf("items = %+v", items)
+	}
+	// Saving the publisher's own title isn't a rename.
+	if err := s.EditFeed(ctx, got, got.Title, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ = s.Feed(ctx, f.ID); got.CustomTitle != "" || got.FolderID != 0 {
+		t.Errorf("after reset: %+v", got)
+	}
+}
+
+func TestRenameFolder(t *testing.T) {
+	s, _ := open(t)
+	ctx := context.Background()
+	if err := s.EnsureAccount(ctx, Account{ID: "local", Kind: KindLocal, Name: "Local"}); err != nil {
+		t.Fatal(err)
+	}
+	add := func(folder, url string) Feed {
+		id, err := s.EnsureFolder(ctx, "local", folder)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f, err := s.AddFeed(ctx, Feed{AccountID: "local", FolderID: id, URL: url})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return f
+	}
+	a, b := add("A", "https://a.example"), add("B", "https://b.example")
+	if _, err := s.RenameFolder(ctx, Folder{ID: a.FolderID, AccountID: "local"}, " "); err == nil {
+		t.Error("a blank name should be refused")
+	}
+	if id, err := s.RenameFolder(ctx, Folder{ID: a.FolderID, AccountID: "local"}, "C"); err != nil || id != a.FolderID {
+		t.Fatalf("rename: id=%d err=%v", id, err)
+	}
+	// Renaming onto another folder merges them.
+	if id, err := s.RenameFolder(ctx, Folder{ID: a.FolderID, AccountID: "local"}, "B"); err != nil || id != b.FolderID {
+		t.Fatalf("merge: id=%d err=%v", id, err)
+	}
+	if got, _ := s.Feed(ctx, a.ID); got.FolderName != "B" {
+		t.Errorf("feed is in %q", got.FolderName)
+	}
+	if folders, _ := s.Folders(ctx, "local"); len(folders) != 1 {
+		t.Errorf("folders = %+v", folders)
+	}
+}

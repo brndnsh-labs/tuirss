@@ -1,7 +1,9 @@
 package store
 
 import (
+	"cmp"
 	"context"
+	"strings"
 	"time"
 )
 
@@ -13,7 +15,8 @@ type Feed struct {
 	RemoteID      string
 	URL           string
 	SiteURL       string
-	Title         string
+	Title         string // the publisher's
+	CustomTitle   string // the user's, if they renamed it
 	ETag          string
 	LastModified  string
 	LastFetchedAt time.Time
@@ -22,18 +25,16 @@ type Feed struct {
 	FullText      bool // show extracted full text by default
 }
 
-// DisplayTitle is the feed's title, falling back to its URL.
-func (f Feed) DisplayTitle() string {
-	if f.Title != "" {
-		return f.Title
-	}
-	return f.URL
-}
+// DisplayTitle is what to call the feed: the user's name for it, else its own
+// title, else its URL. displayTitle is the same in SQL.
+func (f Feed) DisplayTitle() string { return cmp.Or(f.CustomTitle, f.Title, f.URL) }
+
+const displayTitle = `COALESCE(NULLIF(f.custom_title, ''), NULLIF(f.title, ''), f.url)`
 
 const feedSelect = `
 	SELECT f.id, f.account_id, COALESCE(f.folder_id, 0), COALESCE(fo.name, ''), f.remote_id,
 	       f.url, f.site_url, f.title, f.etag, f.last_modified, f.last_fetched_at, f.last_error,
-	       (SELECT COUNT(*) FROM items i WHERE i.feed_id = f.id AND i.is_read = 0), f.full_text
+	       (SELECT COUNT(*) FROM items i WHERE i.feed_id = f.id AND i.is_read = 0), f.full_text, f.custom_title
 	FROM feeds f LEFT JOIN folders fo ON fo.id = f.folder_id`
 
 func scanFeed(sc scanner) (Feed, error) {
@@ -41,7 +42,7 @@ func scanFeed(sc scanner) (Feed, error) {
 	var fetched int64
 	err := sc.Scan(&f.ID, &f.AccountID, &f.FolderID, &f.FolderName, &f.RemoteID,
 		&f.URL, &f.SiteURL, &f.Title, &f.ETag, &f.LastModified, &fetched, &f.LastError,
-		&f.UnreadCount, &f.FullText)
+		&f.UnreadCount, &f.FullText, &f.CustomTitle)
 	f.LastFetchedAt = fromUnix(fetched)
 	return f, err
 }
@@ -67,7 +68,7 @@ func (s *Store) Feeds(ctx context.Context, accountID string) ([]Feed, error) {
 	rows, err := s.db.QueryContext(ctx, feedSelect+`
 		WHERE f.account_id = ?
 		ORDER BY COALESCE(fo.name, '') COLLATE NOCASE,
-		         CASE WHEN f.title = '' THEN f.url ELSE f.title END COLLATE NOCASE`, accountID)
+		         `+displayTitle+` COLLATE NOCASE`, accountID)
 	if err != nil {
 		return nil, err
 	}
@@ -105,9 +106,28 @@ func (s *Store) DeleteFeed(ctx context.Context, id int64) error {
 	return nil
 }
 
+// EditFeed renames a feed and moves it to the named folder. An empty title goes
+// back to the publisher's; an empty folder takes it out of any folder.
+func (s *Store) EditFeed(ctx context.Context, f Feed, title, folder string) error {
+	title = strings.TrimSpace(title)
+	if title == f.Title {
+		title = "" // not a rename, so keep following the publisher
+	}
+	folderID, err := s.EnsureFolder(ctx, f.AccountID, folder)
+	if err != nil {
+		return err
+	}
+	return s.updateFeed(ctx, `UPDATE feeds SET custom_title = ?, folder_id = ? WHERE id = ?`, title, nullID(folderID), f.ID)
+}
+
 // SetFeedFullText sets whether a feed shows extracted full text by default.
 func (s *Store) SetFeedFullText(ctx context.Context, feedID int64, on bool) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE feeds SET full_text = ? WHERE id = ?`, boolInt(on), feedID)
+	return s.updateFeed(ctx, `UPDATE feeds SET full_text = ? WHERE id = ?`, boolInt(on), feedID)
+}
+
+// updateFeed runs a statement that should change one feed.
+func (s *Store) updateFeed(ctx context.Context, query string, args ...any) error {
+	res, err := s.db.ExecContext(ctx, query, args...)
 	if err != nil {
 		return err
 	}
@@ -156,7 +176,7 @@ type FeedCount struct {
 // has any, most first.
 func (s *Store) NewUnread(ctx context.Context, afterID int64) ([]FeedCount, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT CASE WHEN f.title = '' THEN f.url ELSE f.title END, COUNT(*) FROM items i JOIN feeds f ON f.id = i.feed_id
+		SELECT `+displayTitle+`, COUNT(*) FROM items i JOIN feeds f ON f.id = i.feed_id
 		WHERE i.id > ? AND i.is_read = 0
 		GROUP BY f.id ORDER BY COUNT(*) DESC, 1 COLLATE NOCASE`, afterID)
 	if err != nil {

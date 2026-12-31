@@ -218,7 +218,7 @@ func (m *Model) viewStatus(w int) string {
 	case m.open != nil:
 		left = " " + m.hints([][2]string{{"j/k", "next/prev"}, {"space", "page"}, {"s", "star"}, {"e", "full text"}, {"v", "browser"}, {"?", "help"}})
 	default:
-		left = " " + m.hints([][2]string{{"j/k", "read"}, {"J/K", "feeds"}, {"g u", "jump"}, {"/", "search"}, {"r", "refresh"}, {"?", "help"}})
+		left = " " + m.hints([][2]string{{"j/k", "read"}, {"J/K", "feeds"}, {"a", "add feed"}, {"g u", "jump"}, {"/", "search"}, {"r", "refresh"}, {"?", "help"}})
 	}
 
 	var right string
@@ -388,7 +388,7 @@ func (m *Model) viewList(w, h int) []string {
 		case len(m.feeds) == 0 && m.account().Kind != store.KindLocal:
 			msg = "No subscriptions yet\n\nsyncing with the server…"
 		case len(m.feeds) == 0:
-			msg = "No feeds yet\n\ntuirss add <url>\ntuirss import feeds.opml"
+			msg = "No feeds yet\n\npress a to add one, or import a list with\ntuirss import feeds.opml"
 		case m.view.kind == sideFeed && m.feedErr(m.view.id) != "":
 			msg = "Couldn't fetch this feed\n\n" + lipgloss.Wrap(m.feedErr(m.view.id), max(w-6, 10), "")
 		case m.view.kind == sideStarred:

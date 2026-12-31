@@ -14,6 +14,8 @@ import (
 
 	"github.com/mmcdole/gofeed/v2"
 	"golang.org/x/net/html"
+
+	"github.com/brndnsh-labs/tuirss/internal/neterr"
 )
 
 const (
@@ -74,7 +76,7 @@ func (f *Fetcher) get(ctx context.Context, rawURL, etag, lastModified string) (*
 	}
 	resp, err := f.Client.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, neterr.Friendly(err)
 	}
 	defer resp.Body.Close()
 	p := &page{

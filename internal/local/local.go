@@ -112,6 +112,9 @@ func (b *Backend) apply(ctx context.Context, r fetchResult, res *backend.SyncRes
 	} else {
 		n, err := b.store.UpsertItems(ctx, f.ID, convertItems(r.resp.Feed, f.URL, now))
 		if err != nil {
+			if _, gone := b.store.Feed(ctx, f.ID); errors.Is(gone, store.ErrNotFound) {
+				return // unsubscribed while it was being fetched
+			}
 			fail(fmt.Errorf("saving items: %w", err))
 			return
 		}
@@ -203,7 +206,7 @@ func (b *Backend) Export(ctx context.Context) ([]opml.Entry, error) {
 	}
 	out := make([]opml.Entry, len(feeds))
 	for i, f := range feeds {
-		out[i] = opml.Entry{Title: f.Title, URL: f.URL, SiteURL: f.SiteURL, Folder: f.FolderName}
+		out[i] = opml.Entry{Title: firstNonEmpty(f.CustomTitle, f.Title), URL: f.URL, SiteURL: f.SiteURL, Folder: f.FolderName}
 	}
 	return out, nil
 }
