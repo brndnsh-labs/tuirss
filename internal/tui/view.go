@@ -61,6 +61,7 @@ func (m *Model) layout() layout {
 func (m *Model) View() tea.View {
 	var v tea.View
 	v.AltScreen = true
+	v.ReportFocus = m.notify
 	unread := 0
 	for _, n := range m.unreadByAcct {
 		unread += n
@@ -112,6 +113,7 @@ func (m *Model) View() tea.View {
 		).Render()
 	}
 	v.SetContent(screen)
+	v.Images = m.viewImages(l)
 	return v
 }
 

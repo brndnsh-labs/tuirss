@@ -1,5 +1,4 @@
-// Package images downloads article images and encodes them as sixel
-// graphics for terminals that support it (foot, WezTerm, recent xterm, …).
+// Package images downloads and caches article images.
 package images
 
 import (
@@ -16,8 +15,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/charmbracelet/x/ansi"
-	"github.com/charmbracelet/x/ansi/sixel"
 	"golang.org/x/image/draw"
 	_ "golang.org/x/image/webp"
 )
@@ -38,8 +35,7 @@ const (
 
 type Info struct{ W, H int }
 
-// Cache holds decoded images, their scaled copies, and encoded sixel crops.
-// It's safe for concurrent use.
+// Cache holds decoded images. It's safe for concurrent use.
 type Cache struct {
 	Client *http.Client
 
@@ -47,19 +43,11 @@ type Cache struct {
 	entries map[string]*entry
 	order   []string // insertion order, for eviction
 	max     int
-	sixels  map[sixelKey]string
-	sixOrd  []sixelKey
 }
 
 type entry struct {
-	img    image.Image
-	err    error
-	scaled map[[2]int]*image.RGBA
-}
-
-type sixelKey struct {
-	src          string
-	w, h, y0, y1 int
+	img image.Image
+	err error
 }
 
 func NewCache(max int) *Cache {
@@ -67,7 +55,6 @@ func NewCache(max int) *Cache {
 		Client:  &http.Client{Timeout: 20 * time.Second},
 		entries: map[string]*entry{},
 		max:     max,
-		sixels:  map[sixelKey]string{},
 	}
 }
 
@@ -86,6 +73,17 @@ func (c *Cache) Info(src string) (Info, State) {
 	return Info{b.Dx(), b.Dy()}, Ready
 }
 
+// Image returns an image, if it has been loaded.
+func (c *Cache) Image(src string) (image.Image, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	e, ok := c.entries[src]
+	if !ok || e.err != nil {
+		return nil, false
+	}
+	return e.img, true
+}
+
 // Put stores an image directly (used by tests and for already-decoded data).
 func (c *Cache) Put(src string, img image.Image, err error) {
 	if img != nil && img.Bounds().Dx() > maxDecodedW {
@@ -97,7 +95,7 @@ func (c *Cache) Put(src string, img image.Image, err error) {
 	if _, ok := c.entries[src]; !ok {
 		c.order = append(c.order, src)
 	}
-	c.entries[src] = &entry{img: img, err: err, scaled: map[[2]int]*image.RGBA{}}
+	c.entries[src] = &entry{img: img, err: err}
 	for len(c.order) > c.max {
 		old := c.order[0]
 		c.order = c.order[1:]
@@ -161,49 +159,4 @@ func scale(img image.Image, w, h int) *image.RGBA {
 	dst := image.NewRGBA(image.Rect(0, 0, w, h))
 	draw.CatmullRom.Scale(dst, dst.Bounds(), img, img.Bounds(), draw.Src, nil)
 	return dst
-}
-
-// Sixel returns a complete sixel escape sequence for rows y0..y1 (in scaled
-// pixels) of src scaled to w×h. It returns "" if the image isn't loaded.
-func (c *Cache) Sixel(src string, w, h, y0, y1 int) string {
-	key := sixelKey{src, w, h, y0, y1}
-	c.mu.Lock()
-	if s, ok := c.sixels[key]; ok {
-		c.mu.Unlock()
-		return s
-	}
-	e, ok := c.entries[src]
-	if !ok || e.err != nil {
-		c.mu.Unlock()
-		return ""
-	}
-	scaled := e.scaled[[2]int{w, h}]
-	img := e.img
-	c.mu.Unlock()
-
-	if scaled == nil {
-		scaled = scale(img, w, h)
-		c.mu.Lock()
-		e.scaled[[2]int{w, h}] = scaled
-		c.mu.Unlock()
-	}
-	y0, y1 = max(y0, 0), min(y1, h)
-	if y1 <= y0 {
-		return ""
-	}
-	var buf bytes.Buffer
-	if err := (&sixel.Encoder{}).Encode(&buf, scaled.SubImage(image.Rect(0, y0, w, y1))); err != nil {
-		return ""
-	}
-	out := ansi.SixelGraphics(0, 1, 0, buf.Bytes())
-
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.sixels[key] = out
-	c.sixOrd = append(c.sixOrd, key)
-	for len(c.sixOrd) > 48 {
-		delete(c.sixels, c.sixOrd[0])
-		c.sixOrd = c.sixOrd[1:]
-	}
-	return out
 }

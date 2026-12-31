@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -107,6 +108,32 @@ func plural(n int, noun string) string {
 	return fmt.Sprintf("%d %ss", n, noun)
 }
 
+// notifyArrivals sends a desktop notification about unread articles newer
+// than afterID, unless tuirss has the focus.
+func (m *Model) notifyArrivals(afterID int64) {
+	if !m.notify || !m.blurred {
+		return
+	}
+	feeds, err := m.store.NewUnread(m.ctx, afterID)
+	if err != nil {
+		slog.Error("counting new articles", "err", err)
+		return
+	}
+	total := 0
+	var names []string
+	for _, f := range feeds {
+		total += f.Count
+		names = append(names, f.Title)
+	}
+	if total == 0 {
+		return
+	}
+	if n := len(names); n > 3 {
+		names = append(names[:3], fmt.Sprintf("%d more", n-3))
+	}
+	m.do(tea.Notify(plural(total, "new article"), strings.Join(names, ", ")))
+}
+
 func (m *Model) finishSync(msg syncDoneMsg) {
 	// Feed failures are reported after the first sync and manual refreshes,
 	// not every background refresh; the sidebar's ! marks persist either way.
@@ -120,6 +147,7 @@ func (m *Model) finishSync(msg syncDoneMsg) {
 	m.loadItems(0, true)
 	if msg.res.NewItems > 0 {
 		m.highlightArrivals(m.syncMaxID, before)
+		m.notifyArrivals(m.syncMaxID)
 	}
 	var failures []error
 	for id, err := range msg.errs {

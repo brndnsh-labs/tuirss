@@ -22,6 +22,7 @@ type Options struct {
 	RefreshInterval time.Duration
 	FullText        Extractor // optional; enables e / E
 	NoImages        bool      // don't draw inline images even if the terminal can
+	Notify          bool      // desktop notifications for articles that arrive while you're elsewhere
 	NoAnimations    bool      // no smooth scrolling or arrival highlights
 }
 
@@ -125,7 +126,10 @@ type Model struct {
 	open      *store.Item // the item in the reader
 	reader    viewport.Model
 	readerKey string
-	links     []string
+	// readerStale re-renders the same article in place; clearing readerKey
+	// starts it from the top.
+	readerStale bool
+	links       []string
 
 	showSidebar bool
 	fullscreen  bool
@@ -143,6 +147,10 @@ type Model struct {
 	status      string
 	statusErr   bool
 	statusToken int
+
+	notify  bool
+	blurred bool // another window has the focus
+	resizes int  // counts resizes, to redraw once they stop
 
 	syncing  bool
 	loudSync bool // the user asked for this sync
@@ -177,6 +185,7 @@ func New(ctx context.Context, opts Options) *Model {
 		extractor:    opts.FullText,
 		gfx:          newGfx(opts.NoImages),
 		animate:      !opts.NoAnimations,
+		notify:       opts.Notify,
 		fresh:        map[int64]time.Time{},
 		tweens:       map[string]tween{},
 		fullMode:     map[int64]bool{},
@@ -193,7 +202,9 @@ func (m *Model) Init() tea.Cmd {
 	m.enterAccount(0)
 	m.do(m.scheduleRefresh())
 	m.do(m.startSync())
-	m.queryTerminal()
+	if !m.gfx.disabled {
+		m.do(tea.RequestImageSupport)
+	}
 	cmds := m.cmds
 	m.cmds = nil
 	return tea.Batch(cmds...)
@@ -477,7 +488,6 @@ func (m *Model) toggleStar(i int) {
 	it.Starred = !it.Starred
 	if m.open != nil && m.open.ID == it.ID {
 		m.open.Starred = it.Starred
-		m.readerKey = ""
 	}
 	m.refreshCounts()
 }

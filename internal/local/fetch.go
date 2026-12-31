@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mmcdole/gofeed"
+	"github.com/mmcdole/gofeed/v2"
 	"golang.org/x/net/html"
 )
 
@@ -48,6 +48,14 @@ type page struct {
 	etag         string
 	lastModified string
 	body         []byte
+}
+
+// parse reads the page as a feed. It doesn't use gofeed.WithBaseURL, which would
+// resolve relative links against the feed's address: convertItems resolves them
+// against the site, and changing that would change the identity of items that
+// have no GUID, bringing old ones back as unread.
+func (p *page) parse() (*gofeed.Feed, error) {
+	return gofeed.Parse(bytes.NewReader(p.body), gofeed.WithContentType(p.contentType))
 }
 
 func (f *Fetcher) get(ctx context.Context, rawURL, etag, lastModified string) (*page, error) {
@@ -104,8 +112,8 @@ func (f *Fetcher) Fetch(ctx context.Context, rawURL, etag, lastModified string) 
 		resp.NotModified = true
 		return resp, nil
 	}
-	resp.Feed, err = gofeed.NewParser().Parse(bytes.NewReader(p.body))
-	if errors.Is(err, gofeed.ErrFeedTypeNotDetected) {
+	resp.Feed, err = p.parse()
+	if errors.Is(err, gofeed.ErrUnknownFormat) {
 		return resp, ErrNotAFeed
 	}
 	if err != nil {
@@ -121,13 +129,13 @@ func (f *Fetcher) Discover(ctx context.Context, rawURL string) (Response, error)
 	if err != nil {
 		return Response{}, err
 	}
-	feed, perr := gofeed.NewParser().Parse(bytes.NewReader(p.body))
+	feed, perr := p.parse()
 	if perr == nil {
 		return Response{URL: p.url.String(), Feed: feed, ETag: p.etag, LastModified: p.lastModified}, nil
 	}
 	links := feedLinks(p.body, p.url)
 	if len(links) == 0 {
-		if errors.Is(perr, gofeed.ErrFeedTypeNotDetected) {
+		if errors.Is(perr, gofeed.ErrUnknownFormat) {
 			return Response{}, ErrNotAFeed
 		}
 		return Response{}, fmt.Errorf("parsing feed: %w", perr)

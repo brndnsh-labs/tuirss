@@ -145,3 +145,31 @@ func (s *Store) RecordFetch(ctx context.Context, feedID int64, st FetchState) er
 		st.Title, st.SiteURL, st.ETag, st.LastModified, toUnix(st.FetchedAt), feedID)
 	return err
 }
+
+// FeedCount is how many articles a feed has, of some kind.
+type FeedCount struct {
+	Title string
+	Count int
+}
+
+// NewUnread counts unread items added after item afterID in every feed that
+// has any, most first.
+func (s *Store) NewUnread(ctx context.Context, afterID int64) ([]FeedCount, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT CASE WHEN f.title = '' THEN f.url ELSE f.title END, COUNT(*) FROM items i JOIN feeds f ON f.id = i.feed_id
+		WHERE i.id > ? AND i.is_read = 0
+		GROUP BY f.id ORDER BY COUNT(*) DESC, 1 COLLATE NOCASE`, afterID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []FeedCount
+	for rows.Next() {
+		var f FeedCount
+		if err := rows.Scan(&f.Title, &f.Count); err != nil {
+			return nil, err
+		}
+		out = append(out, f)
+	}
+	return out, rows.Err()
+}

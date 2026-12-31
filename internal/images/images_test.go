@@ -8,7 +8,6 @@ import (
 	"image/png"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 )
 
@@ -26,7 +25,7 @@ func checker(w, h int) *image.RGBA {
 	return img
 }
 
-func TestLoadAndSixel(t *testing.T) {
+func TestLoad(t *testing.T) {
 	var gotReferer string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotReferer = r.Header.Get("Referer")
@@ -57,19 +56,8 @@ func TestLoadAndSixel(t *testing.T) {
 		t.Fatalf("info = %+v %v", info, st)
 	}
 
-	six := c.Sixel(srv.URL+"/ok.png", 32, 24, 0, 24)
-	if !strings.HasPrefix(six, "\x1bP0;1;0q") && !strings.HasPrefix(six, "\x1bP0;1q") {
-		t.Errorf("not a sixel DCS: %q", six[:min(len(six), 20)])
-	}
-	if !strings.HasSuffix(six, "\x1b\\") || !strings.Contains(six, `"1;1;32;24`) {
-		t.Errorf("missing raster/terminator: %q…", six[:min(len(six), 40)])
-	}
-	crop := c.Sixel(srv.URL+"/ok.png", 32, 24, 6, 18)
-	if !strings.Contains(crop, `"1;1;32;12`) {
-		t.Errorf("crop should be 12px tall: %q…", crop[:min(len(crop), 40)])
-	}
-	if c.Sixel(srv.URL+"/ok.png", 32, 24, 0, 24) != six {
-		t.Error("sixel should be cached")
+	if img, ok := c.Image(srv.URL + "/ok.png"); !ok || img.Bounds().Dx() != 64 {
+		t.Errorf("image = %v, %v", img, ok)
 	}
 
 	for _, bad := range []string{"/logo.svg", "/missing.png"} {
@@ -80,8 +68,8 @@ func TestLoadAndSixel(t *testing.T) {
 			t.Errorf("%s state = %v", bad, st)
 		}
 	}
-	if c.Sixel(srv.URL+"/logo.svg", 10, 10, 0, 10) != "" {
-		t.Error("failed image should have no sixel")
+	if _, ok := c.Image(srv.URL + "/logo.svg"); ok {
+		t.Error("a failed image has nothing to show")
 	}
 }
 

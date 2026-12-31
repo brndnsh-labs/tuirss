@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -216,5 +217,19 @@ func TestNormalizeURL(t *testing.T) {
 		if _, err := NormalizeURL(bad); err == nil {
 			t.Errorf("NormalizeURL(%q) should fail", bad)
 		}
+	}
+}
+
+func TestParseUsesPageContext(t *testing.T) {
+	base, _ := url.Parse("https://blog.example/feed.xml")
+	p := page{url: base, contentType: "application/rss+xml; charset=iso-8859-1", body: []byte("<?xml version=\"1.0\"?>" +
+		"<rss version=\"2.0\"><channel><title>Caf\xe9</title><item><guid>1</guid><title>x</title>" +
+		"<description>&lt;img src=\"/pic.png\"&gt;</description></item></channel></rss>")}
+	feed, err := p.parse()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if feed.Title != "Café" {
+		t.Errorf("title = %q, want the charset from the HTTP header applied", feed.Title)
 	}
 }

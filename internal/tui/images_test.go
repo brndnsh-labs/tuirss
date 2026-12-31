@@ -9,7 +9,6 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	uv "github.com/charmbracelet/ultraviolet"
 
 	"github.com/brndnsh-labs/tuirss/internal/store"
 )
@@ -43,8 +42,7 @@ func setupImages(t *testing.T) (*Model, string) {
 	m.gfx.cache.Put(src, solid(400, 300), nil)
 	m.gfx.cache.Put("https://comics.example/pixel.gif", solid(1, 1), nil)
 
-	m.Update(uv.PrimaryDeviceAttributesEvent{62, 4, 22})
-	m.Update(uv.CellSizeEvent{Width: 10, Height: 20})
+	m.Update(tea.ImageSupportMsg{Protocol: tea.ImageProtocolSixel, CellWidth: 10, CellHeight: 20})
 	if !m.gfx.enabled() {
 		t.Fatal("sixel + cell size should enable images")
 	}
@@ -63,100 +61,66 @@ func TestImagePlacementAndScroll(t *testing.T) {
 	}
 	p := m.gfx.place[0]
 	// 140-wide terminal: the measure fits 400px (40 cells) without scaling.
-	if p.src != src || p.w != 400 || p.h != 300 || p.rows != 15 || p.cols != 40 {
+	if p.src != src || p.rows != 15 || p.cols != 40 {
 		t.Fatalf("placement = %+v", p)
 	}
-	jobs := m.desiredImages()
-	if len(jobs) != 1 || jobs[0].n != 15 || jobs[0].py0 != 0 || jobs[0].py1 != 300 {
-		t.Fatalf("jobs = %+v", jobs)
-	}
 	l := m.layout()
-	if jobs[0].x != l.sideW+1+l.listW+1+readerPad {
-		t.Errorf("x = %d", jobs[0].x)
+	left := l.sideW + 1 + l.listW + 1
+	imgs := m.View().Images
+	if len(imgs) != 1 || imgs[0].X != left+readerPad || imgs[0].Y != 1+p.line || imgs[0].Width != 40 || imgs[0].Height != 15 {
+		t.Fatalf("images = %+v", imgs)
+	}
+	if want := image.Rect(left, 1, left+l.readerW, 1+l.bodyH); *imgs[0].Clip != want {
+		t.Errorf("clip = %v, want the reader pane %v", *imgs[0].Clip, want)
 	}
 
-	// Scroll so the top 5 rows of the image are above the pane: crop them.
+	// Scrolled so the image starts above the pane: the clip cuts it off.
 	m.reader.SetYOffset(p.line + 5)
-	jobs = m.desiredImages()
-	if len(jobs) != 1 || jobs[0].y != 1 || jobs[0].n != 10 || jobs[0].py0 != 100 || jobs[0].py1 != 300 {
-		t.Errorf("cropped job = %+v", jobs)
+	if imgs = m.View().Images; len(imgs) != 1 || imgs[0].Y != -4 {
+		t.Errorf("scrolled: %+v", imgs)
 	}
-	m.reader.SetYOffset(p.line + p.rows + 3)
-	if jobs := m.desiredImages(); len(jobs) != 0 {
-		t.Errorf("scrolled past: %+v", jobs)
+	m.reader.SetYOffset(p.line + p.rows)
+	if imgs := m.View().Images; len(imgs) != 0 {
+		t.Errorf("scrolled past: %+v", imgs)
 	}
 }
 
-func TestImagePassDrawsAndHides(t *testing.T) {
+func TestImagesHideUnderOverlays(t *testing.T) {
 	m, _ := setupImages(t)
-	m.Update(imagePassMsg{seq: m.gfx.seq})
-	// imagePass queued an encode command; run it.
-	var draw imageDrawMsg
-	for _, c := range m.cmds {
-		if msg, ok := c().(imageDrawMsg); ok {
-			draw = msg
-		}
-	}
-	if draw.out == "" {
-		t.Fatal("no draw produced")
-	}
-	if !strings.HasPrefix(draw.out, "\x1b7") || !strings.HasSuffix(draw.out, "\x1b8") || !strings.Contains(draw.out, "\x1bP0;1q") {
-		t.Errorf("draw should be a cursor-saved sixel: %q…", draw.out[:min(40, len(draw.out))])
-	}
-	m.Update(draw)
-	if len(m.gfx.drawn) != 1 || m.gfx.drawn[0].w != 40 || m.gfx.drawn[0].h != 15 {
-		t.Fatalf("drawn = %+v", m.gfx.drawn)
-	}
-
-	// A stale draw (from before a change) is ignored.
-	m.gfx.seq++
-	m.Update(imageDrawMsg{seq: m.gfx.seq - 1, drawn: nil})
-	if len(m.gfx.drawn) != 1 {
-		t.Error("stale draw should be ignored")
-	}
-
-	// Opening help hides images: the pass erases the old rect.
 	press(m, "?")
-	if jobs := m.desiredImages(); len(jobs) != 0 {
-		t.Error("no images under an overlay")
+	if len(m.View().Images) != 0 {
+		t.Error("images are drawn over the text, so none may show under help")
 	}
-	m.Update(imagePassMsg{seq: m.gfx.seq})
-	for _, c := range m.cmds {
-		if msg, ok := c().(imageDrawMsg); ok {
-			draw = msg
+	press(m, "esc")
+	if len(m.View().Images) != 1 {
+		t.Error("the image should come back")
+	}
+}
+
+func TestImagesDuringScroll(t *testing.T) {
+	m, _ := setupImages(t)
+	m.scroll.active = true
+	for protocol, want := range map[tea.ImageProtocol]int{
+		tea.ImageProtocolSixel: 0, tea.ImageProtocolITerm2: 0, tea.ImageProtocolKitty: 1, tea.ImageProtocolHalfBlocks: 1,
+	} {
+		m.gfx.protocol = protocol
+		if got := len(m.View().Images); got != want {
+			t.Errorf("%v: %d images while scrolling, want %d", protocol, got, want)
 		}
 	}
-	if strings.Contains(draw.out, "\x1bP") || !strings.Contains(draw.out, "\x1b[0m ") {
-		t.Errorf("overlay pass should only erase: %q", draw.out[:min(80, len(draw.out))])
-	}
 }
 
-func TestEraseOnlyBlankCells(t *testing.T) {
-	frame := []string{
-		"header",
-		"0123456789",
-		"01  456 89",
-	}
-	got := eraseSeq(frame, []cellRect{{x: 2, y: 1, w: 6, h: 2}})
-	// Row 1 is all text: nothing. Row 2: cols 2-3 blank, then 7 blank.
-	want := "\x1b[3;3H\x1b[0m  \x1b[3;8H\x1b[0m "
-	if got != want {
-		t.Errorf("erase = %q, want %q", got, want)
-	}
-}
-
-func TestNoSixelNoImages(t *testing.T) {
+func TestNoImagesUntilChecked(t *testing.T) {
 	m, _ := setup(t)
-	m.Update(uv.PrimaryDeviceAttributesEvent{62, 22}) // no 4
-	m.Update(uv.CellSizeEvent{Width: 10, Height: 20})
-	if m.gfx.enabled() {
-		t.Fatal("images need sixel support")
-	}
 	press(m, "j")
-	if m.imageFunc(80, 30, "") != nil || len(m.desiredImages()) != 0 {
-		t.Error("nothing should be placed without sixel")
+	if m.imageFunc(80, 30, "") != nil || len(m.View().Images) != 0 {
+		t.Error("nothing should be placed before the terminal is checked")
 	}
-	_ = tea.KeyPressMsg{}
+	m.gfx.disabled = true
+	m.Update(tea.ImageSupportMsg{Protocol: tea.ImageProtocolKitty, CellWidth: 10, CellHeight: 20})
+	if m.gfx.enabled() {
+		t.Error("TUIRSS_IMAGES=0 should win")
+	}
 }
 
 func TestImageOnlyArticle(t *testing.T) {
@@ -185,14 +149,13 @@ func TestImageOnlyArticle(t *testing.T) {
 
 func TestBogusCellSizeDisablesImages(t *testing.T) {
 	m, _ := setup(t)
-	m.Update(uv.PrimaryDeviceAttributesEvent{4})
-	for _, sz := range []uv.CellSizeEvent{{Width: 0, Height: 0}, {Width: 1, Height: 1}, {Width: 500, Height: 900}} {
-		m.Update(sz)
+	for _, sz := range [][2]int{{0, 0}, {1, 1}, {500, 900}} {
+		m.Update(tea.ImageSupportMsg{Protocol: tea.ImageProtocolSixel, CellWidth: sz[0], CellHeight: sz[1]})
 		if m.gfx.enabled() {
-			t.Errorf("cell size %+v should not enable images", sz)
+			t.Errorf("cell size %v should not enable images", sz)
 		}
 	}
-	m.Update(uv.CellSizeEvent{Width: 9, Height: 19})
+	m.Update(tea.ImageSupportMsg{Protocol: tea.ImageProtocolSixel, CellWidth: 9, CellHeight: 19})
 	if !m.gfx.enabled() {
 		t.Error("a normal cell size should")
 	}
