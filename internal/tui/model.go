@@ -13,6 +13,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/brndnsh-labs/tuirss/internal/backend"
+	"github.com/brndnsh-labs/tuirss/internal/paths"
 	"github.com/brndnsh-labs/tuirss/internal/store"
 )
 
@@ -84,6 +85,7 @@ type Model struct {
 	backends []backend.Backend
 	refresh  time.Duration
 	st       styles
+	theme    themeState
 	now      func() time.Time
 	cmds     []tea.Cmd // collected during Update
 
@@ -169,12 +171,16 @@ func New(ctx context.Context, opts Options) *Model {
 	if refresh <= 0 {
 		refresh = 30 * time.Minute
 	}
+	pick := newPicker()
+	ti.SetStyles(inputStyles(ansiPalette()))
+	pick.input.SetStyles(inputStyles(ansiPalette()))
 	return &Model{
 		ctx:          ctx,
 		store:        opts.Store,
 		backends:     opts.Backends,
 		refresh:      refresh,
-		st:           newStyles(),
+		st:           newStyles(ansiPalette()),
+		theme:        themeState{omarchy: paths.OmarchyColors(), pal: ansiPalette()},
 		now:          time.Now,
 		saved:        map[string]acctState{},
 		collapsed:    map[int64]bool{},
@@ -193,7 +199,7 @@ func New(ctx context.Context, opts Options) *Model {
 		showSidebar:  true,
 		reader:       viewport.New(),
 		search:       ti,
-		picker:       newPicker(),
+		picker:       pick,
 	}
 }
 
@@ -205,6 +211,7 @@ func (m *Model) Init() tea.Cmd {
 	if !m.gfx.disabled {
 		m.do(tea.RequestImageSupport)
 	}
+	m.do(queryTheme())
 	cmds := m.cmds
 	m.cmds = nil
 	return tea.Batch(cmds...)

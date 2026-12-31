@@ -52,6 +52,9 @@ automatically: Kitty graphics (kitty, Ghostty), iTerm2 images, or sixel (foot).
 Other terminals, such as Alacritty, show a coarser version made of colored
 blocks. Set `TUIRSS_IMAGES=0` to show `▣` placeholders instead.
 
+**Colors** come from your terminal's theme and follow it when it changes. On
+[Omarchy](https://omarchy.org), tuirss also uses the current theme's accent.
+
 **Animations:** the reader scrolls smoothly, and articles that arrive while
 you're reading pulse briefly as the unread counts count up. Set
 `animations = false` in the config to turn both off.

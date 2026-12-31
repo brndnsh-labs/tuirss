@@ -7,16 +7,17 @@ import (
 )
 
 // Colors are the terminal's own ANSI palette, so tuirss follows whatever theme
-// the terminal uses (Omarchy themes foot, Alacritty, Ghostty, …).
+// the terminal uses (Omarchy themes foot, Alacritty, Ghostty, …). The accent
+// and the color of secondary text come from theme.go.
 var (
-	cAccent = lipgloss.Color("4")
-	cAlt    = lipgloss.Color("5")
-	cMuted  = lipgloss.Color("8")
-	cStar   = lipgloss.Color("3")
-	cErr    = lipgloss.Color("1")
-	cOK     = lipgloss.Color("2")
-	cCode   = lipgloss.Color("6")
-	cOnAcc  = lipgloss.Color("0")
+	cBlue  = lipgloss.Color("4")
+	cAlt   = lipgloss.Color("5")
+	cFaint = lipgloss.Color("8") // lines and rules only: too dim for text
+	cStar  = lipgloss.Color("3")
+	cErr   = lipgloss.Color("1")
+	cOK    = lipgloss.Color("2")
+	cCode  = lipgloss.Color("6")
+	cOnAcc = lipgloss.Color("0")
 )
 
 type styles struct {
@@ -36,68 +37,68 @@ type styles struct {
 	render                             render.Styles
 }
 
-func newStyles() styles {
+func newStyles(p palette) styles {
 	n := lipgloss.NewStyle
 	return styles{
-		logo:        n().Background(cAccent).Foreground(cOnAcc).Bold(true).Padding(0, 1),
+		logo:        n().Background(p.accent).Foreground(cOnAcc).Bold(true).Padding(0, 1),
 		crumb:       n().Bold(true),
-		crumbSep:    n().Foreground(cMuted),
-		headerRight: n().Foreground(cMuted),
-		sep:         n().Foreground(cMuted),
+		crumbSep:    n().Foreground(cFaint),
+		headerRight: n().Foreground(p.muted),
+		sep:         n().Foreground(cFaint),
 
-		sideHead:  n().Foreground(cMuted).Bold(true),
+		sideHead:  n().Foreground(p.muted).Bold(true),
 		sideItem:  n(),
-		sideEmpty: n().Foreground(cMuted),
-		sideSel:   n().Foreground(cAccent).Bold(true),
-		sideCount: n().Foreground(cMuted),
+		sideEmpty: n().Foreground(p.muted),
+		sideSel:   n().Foreground(p.accent).Bold(true),
+		sideCount: n().Foreground(p.muted),
 		sideErr:   n().Foreground(cErr),
-		sparkBar:  n().Foreground(cAccent),
-		sparkBase: n().Foreground(cMuted),
+		sparkBar:  n().Foreground(p.accent),
+		sparkBase: n().Foreground(cFaint),
 
-		acct:       n().Foreground(cMuted),
+		acct:       n().Foreground(p.muted),
 		acctActive: n().Bold(true),
-		acctMark:   n().Foreground(cAccent),
+		acctMark:   n().Foreground(p.accent),
 
-		bar:         n().Foreground(cAccent),
-		dot:         n().Foreground(cAccent),
+		bar:         n().Foreground(p.accent),
+		dot:         n().Foreground(p.accent),
 		star:        n().Foreground(cStar),
 		fresh:       n().Foreground(cStar).Bold(true),
-		freshTitle:  n().Foreground(cAccent).Bold(true),
+		freshTitle:  n().Foreground(p.accent).Bold(true),
 		titleUnread: n(),
-		titleRead:   n().Foreground(cMuted),
+		titleRead:   n().Foreground(p.muted),
 		titleCur:    n().Bold(true),
-		meta:        n().Foreground(cMuted),
+		meta:        n().Foreground(p.muted),
 		day:         n().Foreground(cAlt).Bold(true),
 
-		rTitle: n().Bold(true).Foreground(cAccent),
-		rMeta:  n().Foreground(cMuted),
-		rLink:  n().Foreground(cMuted).Underline(true),
-		rRule:  n().Foreground(cMuted),
+		rTitle: n().Bold(true).Foreground(p.accent),
+		rMeta:  n().Foreground(p.muted),
+		rLink:  n().Foreground(p.muted).Underline(true),
+		rRule:  n().Foreground(cFaint),
 
-		status:  n().Foreground(cMuted),
-		key:     n().Foreground(cAccent).Bold(true),
+		status:  n().Foreground(p.muted),
+		key:     n().Foreground(p.accent).Bold(true),
 		ok:      n().Foreground(cOK),
 		errMsg:  n().Foreground(cErr),
 		spinner: n().Foreground(cAlt),
 
-		box:      n().Border(lipgloss.RoundedBorder()).BorderForeground(cAccent).Padding(1, 2),
-		boxTitle: n().Foreground(cAccent).Bold(true),
-		boxKey:   n().Foreground(cAccent).Bold(true),
-		boxSel:   n().Foreground(cAccent).Bold(true),
+		box:      n().Border(lipgloss.RoundedBorder()).BorderForeground(p.accent).Padding(1, 2),
+		boxTitle: n().Foreground(p.accent).Bold(true),
+		boxKey:   n().Foreground(p.accent).Bold(true),
+		boxSel:   n().Foreground(p.accent).Bold(true),
 
-		muted:      n().Foreground(cMuted),
-		splash:     n().Foreground(cMuted),
-		splashLogo: n().Foreground(cAccent).Bold(true),
+		muted:      n().Foreground(p.muted),
+		splash:     n().Foreground(p.muted),
+		splashLogo: n().Foreground(p.accent).Bold(true),
 
 		render: render.Styles{
-			Heading:   n().Bold(true).Foreground(cAccent),
-			Link:      n().Foreground(cAccent).Underline(true),
-			LinkRef:   n().Foreground(cMuted),
+			Heading:   n().Bold(true).Foreground(p.accent),
+			Link:      n().Foreground(p.accent).Underline(true),
+			LinkRef:   n().Foreground(p.muted),
 			Code:      n().Foreground(cCode),
 			CodeBlock: n().Foreground(cCode),
 			Quote:     n().Foreground(cAlt),
-			Muted:     n().Foreground(cMuted),
-			Bullet:    n().Foreground(cAccent),
+			Muted:     n().Foreground(p.muted),
+			Bullet:    n().Foreground(p.accent),
 		},
 	}
 }
