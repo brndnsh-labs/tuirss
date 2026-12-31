@@ -27,8 +27,10 @@
 - [x] Manage local subscriptions and folders from inside the TUI (`a`, `R`, `D`)
 - [x] Kitty graphics, iTerm2 images and a block-character fallback, besides sixel
 - [x] Friendlier network error messages
+- [x] Welcome screen, and connecting FreshRSS (`c`) or importing OPML (`i`) in the TUI
 - [x] Desktop notifications for new articles (`notifications = true`)
 - Manage FreshRSS subscriptions from inside the TUI
+- Rename, edit and remove accounts from inside the TUI
 - `:` command palette (`:subscribe`, `:import`, `:unsubscribe`, …)
 - Full-screen image viewer (zoom into a comic)
 - Pipe an article to a command (`|` → `$PAGER`, summarizer, notes script)

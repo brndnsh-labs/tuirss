@@ -76,6 +76,17 @@ func (m *Model) startSync() tea.Cmd {
 	return m.waitSync()
 }
 
+// syncNow syncs right away, or right after the sync that's already running,
+// which doesn't know about whatever just changed.
+func (m *Model) syncNow() {
+	if m.syncing {
+		m.syncNext = true
+		return
+	}
+	m.loudSync = true
+	m.do(m.startSync())
+}
+
 // startTicking runs the spinner while anything is in progress.
 func (m *Model) startTicking() {
 	if !m.ticking {
@@ -167,8 +178,12 @@ func (m *Model) finishSync(msg syncDoneMsg) {
 		m.setStatus(fmt.Sprintf("%s failed to refresh (marked ! in the sidebar)", plural(len(msg.res.Failed), "feed")), true)
 	case msg.res.NewItems > 0:
 		m.flash("✓ " + plural(msg.res.NewItems, "new article"))
-	case loud:
+	case loud && !m.syncNext && !m.welcoming():
 		m.flash("✓ up to date")
 	}
 	m.loudSync = false
+	if m.syncNext {
+		m.syncNext = false
+		m.syncNow()
+	}
 }

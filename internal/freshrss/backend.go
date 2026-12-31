@@ -309,5 +309,9 @@ func Verify(ctx context.Context, cfg config.FreshRSS, password string) error {
 		return err
 	}
 	_, err := c.Subscriptions(ctx)
+	if errors.Is(err, ErrBadLogin) { // right after a login that worked
+		return errors.New("the password is right, but the web server in front of FreshRSS drops the Authorization header; " +
+			"the API page in FreshRSS (Settings → Profile) can test for this")
+	}
 	return err
 }

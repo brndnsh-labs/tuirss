@@ -58,6 +58,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case subscribedMsg:
 		m.subscribed(msg)
+	case connectedMsg:
+		m.connected(msg)
+	case importedMsg:
+		m.imported(msg)
 	case browserMsg:
 		m.fail(msg.err)
 	case fullTextMsg:
@@ -127,6 +131,9 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (quit bool) {
 	case overlayForm:
 		m.formKey(msg)
 		return false
+	}
+	if m.welcoming() {
+		return m.welcomeKey(k)
 	}
 	if m.searching {
 		m.searchKey(msg)
@@ -232,6 +239,10 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (quit bool) {
 		m.toggleFolder()
 	case "a":
 		m.askSubscribe()
+	case "i":
+		m.askImport()
+	case "c":
+		m.askConnect()
 	case "R":
 		m.askEdit()
 	case "D":
