@@ -31,3 +31,14 @@ func StateDir() string { return dir("XDG_STATE_HOME", ".local", "state") }
 func ConfigFile() string { return filepath.Join(ConfigDir(), "config.toml") }
 func DBFile() string     { return filepath.Join(DataDir(), "tuirss.db") }
 func LogFile() string    { return filepath.Join(StateDir(), "tuirss.log") }
+
+// OmarchyColors is the palette of the desktop's current theme on Omarchy
+// (https://omarchy.org). It doesn't exist anywhere else. Omarchy always keeps
+// it here, whatever XDG_STATE_HOME says.
+func OmarchyColors() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(home, ".local", "state", "omarchy", "current", "theme", "colors.toml")
+}

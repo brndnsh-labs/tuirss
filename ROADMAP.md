@@ -20,6 +20,7 @@
   - [x] tested against a live FreshRSS server
   - [x] smooth scrolling and new-article highlights (`animations = false` to disable)
   - [x] unread sparklines (sidebar and header)
+  - [x] readable secondary text in every theme, Omarchy accents, live theme switches
 
 ## After v1
 

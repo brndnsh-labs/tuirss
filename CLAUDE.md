@@ -32,7 +32,10 @@ User docs: README.md. Release process: RELEASING.md. Plans: ROADMAP.md.
   terminal's protocol. `viewImages` in `internal/tui/images.go` places them for
   each frame. They sit on top of the text, so overlays must hide them.
 - **Theme colors** are ANSI palette indexes (`internal/tui/styles.go`), so
-  tuirss follows the terminal's theme. Don't hard-code RGB colors.
+  tuirss follows the terminal's theme. Don't hard-code RGB colors. Secondary
+  text and the accent are derived from what the terminal (or Omarchy's current
+  theme) reports, in `internal/tui/theme.go`; use `p.muted` for text, since
+  palette color 8 is unreadable in many themes.
 - **Redrawing the open article in place** is `readerStale = true`. Clearing
   `readerKey` sends the reader back to the top.
 - **Upgrading `modernc.org/sqlite`:** keep `modernc.org/libc` at exactly the
