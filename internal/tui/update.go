@@ -52,10 +52,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.finishSync(msg)
 	case spinMsg:
 		m.ticking = false
-		if m.syncing || len(m.fetching) > 0 {
+		if m.syncing || len(m.fetching) > 0 || m.form.busy != "" {
 			m.spin++
 			m.startTicking()
 		}
+	case subscribedMsg:
+		m.subscribed(msg)
 	case browserMsg:
 		m.fail(msg.err)
 	case fullTextMsg:
@@ -74,7 +76,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.themeReply(msg) {
 			break
 		}
-		if m.searching {
+		if m.overlay == overlayForm {
+			m.formInput(msg)
+		} else if m.searching {
 			var cmd tea.Cmd
 			m.search, cmd = m.search.Update(msg)
 			m.do(cmd)
@@ -119,6 +123,9 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (quit bool) {
 		return false
 	case overlayPicker:
 		m.pickerKey(msg)
+		return false
+	case overlayForm:
+		m.formKey(msg)
 		return false
 	}
 	if m.searching {
@@ -223,6 +230,12 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (quit bool) {
 		m.enterAccount(m.acct - 1)
 	case "x":
 		m.toggleFolder()
+	case "a":
+		m.askSubscribe()
+	case "R":
+		m.askEdit()
+	case "D":
+		m.askUnsubscribe()
 	case "g":
 		m.pendingG = true
 

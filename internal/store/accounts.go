@@ -86,6 +86,39 @@ func (s *Store) Folders(ctx context.Context, accountID string) ([]Folder, error)
 	return out, rows.Err()
 }
 
+// RenameFolder renames a folder. If the account already has a folder by the new
+// name, the two are merged. It returns the id of the folder that remains.
+func (s *Store) RenameFolder(ctx context.Context, f Folder, name string) (int64, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return f.ID, errors.New("a folder needs a name")
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return f.ID, err
+	}
+	defer tx.Rollback()
+	var other int64
+	err = tx.QueryRowContext(ctx, `SELECT id FROM folders WHERE account_id = ? AND name = ? AND id != ?`,
+		f.AccountID, name, f.ID).Scan(&other)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		if _, err := tx.ExecContext(ctx, `UPDATE folders SET name = ? WHERE id = ?`, name, f.ID); err != nil {
+			return f.ID, err
+		}
+		return f.ID, tx.Commit()
+	case err != nil:
+		return f.ID, err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE feeds SET folder_id = ? WHERE folder_id = ?`, other, f.ID); err != nil {
+		return f.ID, err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM folders WHERE id = ?`, f.ID); err != nil {
+		return f.ID, err
+	}
+	return other, tx.Commit()
+}
+
 func notFound(err error) error {
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound

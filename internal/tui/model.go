@@ -21,10 +21,11 @@ type Options struct {
 	Store           *store.Store
 	Backends        []backend.Backend
 	RefreshInterval time.Duration
-	FullText        Extractor // optional; enables e / E
-	NoImages        bool      // don't draw inline images even if the terminal can
-	Notify          bool      // desktop notifications for articles that arrive while you're elsewhere
-	NoAnimations    bool      // no smooth scrolling or arrival highlights
+	FullText        Extractor  // optional; enables e / E
+	Subscriber      Subscriber // optional; enables a
+	NoImages        bool       // don't draw inline images even if the terminal can
+	Notify          bool       // desktop notifications for articles that arrive while you're elsewhere
+	NoAnimations    bool       // no smooth scrolling or arrival highlights
 }
 
 // Extractor fetches an article's page and returns its main content as HTML.
@@ -72,6 +73,7 @@ const (
 	overlayNone overlayKind = iota
 	overlayHelp
 	overlayPicker
+	overlayForm
 )
 
 type confirmation struct {
@@ -111,8 +113,9 @@ type Model struct {
 	listOffset int
 	excerpts   map[int64]string
 
-	extractor Extractor
-	gfx       gfxState
+	extractor  Extractor
+	subscriber Subscriber
+	gfx        gfxState
 
 	animate     bool
 	animTicking bool
@@ -138,6 +141,7 @@ type Model struct {
 
 	overlay overlayKind
 	picker  picker
+	form    form
 
 	searching bool
 	search    textinput.Model
@@ -189,6 +193,7 @@ func New(ctx context.Context, opts Options) *Model {
 		acctErr:      map[string]string{},
 		unreadOnly:   true,
 		extractor:    opts.FullText,
+		subscriber:   opts.Subscriber,
 		gfx:          newGfx(opts.NoImages),
 		animate:      !opts.NoAnimations,
 		notify:       opts.Notify,

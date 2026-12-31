@@ -20,6 +20,15 @@ go install github.com/brndnsh-labs/tuirss/cmd/tuirss@latest
 [RELEASING.md](RELEASING.md) for how releases are made. Passwords are stored with the Secret Service API
 (gnome-keyring, KeePassXC, …) unless you set `password_command`.
 
+## Local feeds
+
+tuirss fetches these itself and keeps everything in a database on your
+computer, so they need no account or server. Press `a` and paste a feed's
+address, or any page that links to its feed. `R` renames a feed or moves it to
+another folder (on a folder, it renames the folder), and `D` unsubscribes.
+To bring feeds over from another reader, export them there as OPML and run
+`tuirss import subscriptions.opml`.
+
 ## FreshRSS
 
 1. In FreshRSS, enable the API (Settings → Authentication → "Allow API access")
@@ -96,6 +105,7 @@ cmd/tuirss/         CLI entry point and subcommands
 internal/backend/   Backend interface every account type implements
 internal/local/     Local feeds: fetching, discovery, conversion, sync
 internal/freshrss/  FreshRSS: Google Reader API client and sync
+internal/neterr/    plain-language network errors
 internal/secret/    passwords from password_command or the keyring
 internal/tui/       Bubble Tea interface
 internal/render/    article HTML → styled terminal text

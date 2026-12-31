@@ -87,6 +87,9 @@ func (m *Model) setPalette(p palette) {
 	m.st = newStyles(p)
 	m.search.SetStyles(inputStyles(p))
 	m.picker.input.SetStyles(inputStyles(p))
+	for i := range m.form.inputs {
+		m.form.inputs[i].SetStyles(inputStyles(p))
+	}
 	m.readerStale = true
 }
 

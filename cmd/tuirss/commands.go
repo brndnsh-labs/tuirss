@@ -45,7 +45,7 @@ func cmdTUI(ctx context.Context, a *app, args []string) error {
 	if len(a.backends) == 0 {
 		return errors.New("no accounts enabled: add a [[freshrss]] account or set local.enabled = true in the config")
 	}
-	return tui.Run(ctx, tui.Options{
+	opts := tui.Options{
 		Store:           a.store,
 		Backends:        a.backends,
 		RefreshInterval: a.cfg.RefreshInterval.Duration,
@@ -53,7 +53,11 @@ func cmdTUI(ctx context.Context, a *app, args []string) error {
 		NoImages:        os.Getenv("TUIRSS_IMAGES") == "0",
 		NoAnimations:    !a.cfg.Animations,
 		Notify:          a.cfg.Notifications,
-	})
+	}
+	if a.cfg.Local.Enabled {
+		opts.Subscriber = a.local
+	}
+	return tui.Run(ctx, opts)
 }
 
 func cmdAdd(ctx context.Context, a *app, args []string) error {

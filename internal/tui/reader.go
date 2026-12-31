@@ -179,7 +179,7 @@ func (m *Model) viewReader(w, h int) []string {
 	var sub string
 	switch {
 	case len(m.feeds) == 0:
-		sub = "add a feed to get started"
+		sub = "press a to add a feed"
 	case unread == 0:
 		sub = fmt.Sprintf("all caught up across %s ✓", plural(len(m.feeds), "feed"))
 	default:

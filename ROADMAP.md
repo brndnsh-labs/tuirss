@@ -24,15 +24,16 @@
 
 ## After v1
 
+- [x] Manage local subscriptions and folders from inside the TUI (`a`, `R`, `D`)
 - [x] Kitty graphics, iTerm2 images and a block-character fallback, besides sixel
+- [x] Friendlier network error messages
 - [x] Desktop notifications for new articles (`notifications = true`)
-- Manage subscriptions and folders from inside the TUI
+- Manage FreshRSS subscriptions from inside the TUI
 - `:` command palette (`:subscribe`, `:import`, `:unsubscribe`, …)
 - Full-screen image viewer (zoom into a comic)
 - Pipe an article to a command (`|` → `$PAGER`, summarizer, notes script)
 - Follow permanent redirects (301/308) by updating the stored feed URL
 - Item retention / pruning of old read items
-- Friendlier network error messages in `tuirss feeds`
 - Mouse support (wheel scrolling in the reader, click to select)
 - Load more than 1000 items per list (paging)
 - FreshRSS: first sync caches at most 3000 unread/starred articles (newest
