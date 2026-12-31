@@ -23,6 +23,8 @@ type Options struct {
 	RefreshInterval time.Duration
 	FullText        Extractor  // optional; enables e / E
 	Subscriber      Subscriber // optional; enables a
+	Import          ImportFunc // optional; enables i
+	Connector       Connector  // optional; enables c
 	NoImages        bool       // don't draw inline images even if the terminal can
 	Notify          bool       // desktop notifications for articles that arrive while you're elsewhere
 	NoAnimations    bool       // no smooth scrolling or arrival highlights
@@ -115,6 +117,8 @@ type Model struct {
 
 	extractor  Extractor
 	subscriber Subscriber
+	importOPML ImportFunc
+	connector  Connector
 	gfx        gfxState
 
 	animate     bool
@@ -143,6 +147,8 @@ type Model struct {
 	picker  picker
 	form    form
 
+	setupCursor int // on the welcome screen
+
 	searching bool
 	search    textinput.Model
 	query     string
@@ -160,6 +166,7 @@ type Model struct {
 
 	syncing  bool
 	loudSync bool // the user asked for this sync
+	syncNext bool // sync again after this one, which started too early
 	syncCh   chan tea.Msg
 	syncProg backend.Progress
 	syncAcct string
@@ -194,6 +201,8 @@ func New(ctx context.Context, opts Options) *Model {
 		unreadOnly:   true,
 		extractor:    opts.FullText,
 		subscriber:   opts.Subscriber,
+		importOPML:   opts.Import,
+		connector:    opts.Connector,
 		gfx:          newGfx(opts.NoImages),
 		animate:      !opts.NoAnimations,
 		notify:       opts.Notify,

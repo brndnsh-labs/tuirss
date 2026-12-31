@@ -21,6 +21,7 @@ import (
 )
 
 type app struct {
+	cfgPath  string
 	cfg      config.Config
 	store    *store.Store
 	local    *local.Backend
@@ -47,7 +48,7 @@ func init() {
 		{"feeds", "", "list subscriptions with unread counts", cmdFeeds},
 		{"refresh", "", "sync every account now", cmdRefresh},
 		{"items", "[-account NAME] [-unread] [-starred] [-feed ID] [-n N]", "list recent items", cmdItems},
-		{"login", "[NAME]", "save and check a FreshRSS API password", cmdLogin},
+		{"login", "[NAME]", "connect a FreshRSS account, or change its password", cmdLogin},
 		{"logout", "NAME", "forget a saved FreshRSS API password", cmdLogout},
 		{"version", "", "show which build this is", nil},
 	}
@@ -132,11 +133,12 @@ func execute(cmd *command, cfgPath, dbPath string, args []string) error {
 	defer stop()
 
 	a := &app{
-		cfg:   cfg,
-		store: st,
-		local: local.New(st, local.NewFetcher(cfg.Local.Timeout.Duration), cfg.Local.Concurrency),
-		out:   os.Stdout,
-		errw:  os.Stderr,
+		cfgPath: cfgPath,
+		cfg:     cfg,
+		store:   st,
+		local:   local.New(st, local.NewFetcher(cfg.Local.Timeout.Duration), cfg.Local.Concurrency),
+		out:     os.Stdout,
+		errw:    os.Stderr,
 	}
 	for _, fc := range cfg.FreshRSS {
 		b := freshrss.New(st, fc)

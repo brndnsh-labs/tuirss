@@ -17,7 +17,7 @@ import (
 func (a *app) freshrssConfig(args []string, verb string) (config.FreshRSS, error) {
 	switch {
 	case len(a.cfg.FreshRSS) == 0:
-		return config.FreshRSS{}, errors.New("no FreshRSS accounts in the config yet: add a [[freshrss]] section (see the comments in config.toml)")
+		return config.FreshRSS{}, errors.New("no FreshRSS accounts yet: run `tuirss login` to connect one")
 	case len(args) == 0 && len(a.cfg.FreshRSS) == 1:
 		return a.cfg.FreshRSS[0], nil
 	case len(args) == 1:
@@ -36,7 +36,36 @@ func (a *app) freshrssConfig(args []string, verb string) (config.FreshRSS, error
 	}
 }
 
+// cmdConnect asks for everything needed to add an account.
+func cmdConnect(ctx context.Context, a *app) error {
+	fmt.Fprint(a.errw, "Connect a FreshRSS account. First, in FreshRSS:\n"+
+		"  1. Settings → Authentication: turn on “Allow API access”\n"+
+		"  2. Settings → Profile → API management: set an API password\n\n")
+	var answers [3]string
+	for i, ask := range []struct {
+		prompt string
+		read   func(string) (string, error)
+	}{{"Address (like https://freshrss.example.com): ", readLine}, {"Username: ", readLine}, {"API password: ", readPassword}} {
+		var err error
+		if answers[i], err = ask.read(ask.prompt); err != nil {
+			return err
+		}
+		if answers[i] == "" {
+			return errors.New("nothing entered, so nothing was saved")
+		}
+	}
+	fmt.Fprintln(a.errw, "Checking…")
+	if _, err := (connector{a.cfgPath, a.store}).Connect(ctx, answers[0], answers[1], answers[2]); err != nil {
+		return err
+	}
+	fmt.Fprintln(a.out, "✓ Connected. Run `tuirss` to start reading.")
+	return nil
+}
+
 func cmdLogin(ctx context.Context, a *app, args []string) error {
+	if len(args) == 0 && len(a.cfg.FreshRSS) == 0 {
+		return cmdConnect(ctx, a)
+	}
 	fc, err := a.freshrssConfig(args, "login")
 	if err != nil {
 		return err
@@ -87,17 +116,24 @@ func cmdLogout(ctx context.Context, a *app, args []string) error {
 	return nil
 }
 
-func readPassword(prompt string) (string, error) {
+// stdin is shared, so that one prompt can't swallow the next one's answer.
+var stdin = bufio.NewReader(os.Stdin)
+
+func readLine(prompt string) (string, error) {
 	fmt.Fprint(os.Stderr, prompt)
-	fd := int(os.Stdin.Fd())
-	if term.IsTerminal(fd) {
-		b, err := term.ReadPassword(fd)
-		fmt.Fprintln(os.Stderr)
-		return strings.TrimSpace(string(b)), err
-	}
-	line, err := bufio.NewReader(os.Stdin).ReadString('\n')
+	line, err := stdin.ReadString('\n')
 	if err != nil && line == "" {
 		return "", err
 	}
 	return strings.TrimSpace(line), nil
+}
+
+func readPassword(prompt string) (string, error) {
+	if fd := int(os.Stdin.Fd()); term.IsTerminal(fd) {
+		fmt.Fprint(os.Stderr, prompt)
+		b, err := term.ReadPassword(fd)
+		fmt.Fprintln(os.Stderr)
+		return strings.TrimSpace(string(b)), err
+	}
+	return readLine(prompt)
 }

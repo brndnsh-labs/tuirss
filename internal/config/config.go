@@ -2,6 +2,7 @@
 package config
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -54,7 +55,7 @@ type FreshRSS struct {
 	Username string `toml:"username"`
 	// PasswordCommand, if set, is run through `sh -c` and its first line of
 	// output is used as the API password. Otherwise the system keyring is used.
-	PasswordCommand string `toml:"password_command"`
+	PasswordCommand string `toml:"password_command,omitempty"`
 }
 
 func Default() Config {
@@ -150,8 +151,9 @@ enabled = true
 concurrency = 8
 timeout = "20s"
 
-# FreshRSS accounts sync over the Google Reader API. Create an API password
-# in FreshRSS under Settings → Profile → API management.
+# FreshRSS accounts sync over the Google Reader API. The easy way to add one is to
+# press c in tuirss. To do it by hand, create an API password in FreshRSS under
+# Settings → Profile → API management, then fill this in:
 #
 # [[freshrss]]
 # name = "Home"
@@ -161,6 +163,50 @@ timeout = "20s"
 # it in the system keyring when you run ` + "`tuirss login`" + `.
 # password_command = "pass show freshrss"
 `
+
+// AddFreshRSS adds an account to the end of the config at path, leaving the rest
+// of the file as it is. It creates the file if there isn't one.
+func AddFreshRSS(path string, f FreshRSS) error {
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		path = real // keep a config that's linked from a dotfiles repo linked
+	}
+	if err := WriteExample(path); err != nil {
+		return err
+	}
+	old, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	var b bytes.Buffer
+	b.Write(bytes.TrimRight(old, "\n"))
+	b.WriteString("\n\n")
+	enc := toml.NewEncoder(&b)
+	enc.Indent = ""
+	if err := enc.Encode(struct {
+		FreshRSS []FreshRSS `toml:"freshrss"`
+	}{[]FreshRSS{f}}); err != nil {
+		return err
+	}
+
+	// Write to a temporary file and check it, so a mistake can't damage the config.
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".config-*.toml")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	_, err = tmp.Write(b.Bytes())
+	if err = errors.Join(err, tmp.Chmod(info.Mode().Perm()), tmp.Close()); err != nil {
+		return err
+	}
+	if _, err := Load(tmp.Name()); err != nil {
+		return fmt.Errorf("couldn't add the account to %s: %w", path, err)
+	}
+	return os.Rename(tmp.Name(), path)
+}
 
 // WriteExample writes Example to path unless a file already exists there.
 func WriteExample(path string) error {

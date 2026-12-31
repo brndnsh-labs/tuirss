@@ -27,10 +27,12 @@ type Subscriber interface {
 type form struct {
 	id     int // tells apart results meant for an earlier form
 	title  string
+	intro  string // shown above the fields
 	labels []string
 	inputs []textinput.Model
 	focus  int
 	hint   string
+	note   func() string // optional; a warning to show in place of the hint
 	err    string
 	busy   string // what it's waiting for, if anything
 	cancel context.CancelFunc
@@ -47,6 +49,7 @@ type subscribedMsg struct {
 type field struct {
 	label, value, placeholder string
 	suggest                   []string
+	secret                    bool // hide what's typed
 }
 
 func (m *Model) openForm(title, hint string, submit func(), fields ...field) {
@@ -60,6 +63,10 @@ func (m *Model) openForm(title, hint string, submit func(), fields ...field) {
 		ti.SetSuggestions(fd.suggest)
 		ti.SetValue(fd.value)
 		ti.CursorEnd()
+		if fd.secret {
+			ti.EchoMode = textinput.EchoPassword
+			ti.EchoCharacter = '•'
+		}
 		f.labels = append(f.labels, fd.label)
 		f.inputs = append(f.inputs, ti)
 	}
@@ -134,6 +141,9 @@ func (m *Model) viewForm() string {
 		labelW = max(labelW, len(l)+2)
 	}
 	lines := []string{m.st.boxTitle.Render(f.title), ""}
+	if f.intro != "" {
+		lines = append(lines, m.st.muted.Render(lipgloss.Wrap(f.intro, w, " ")), "")
+	}
 	for i := range f.inputs {
 		label := m.st.muted.Render(f.labels[i])
 		if i == f.focus {
@@ -149,7 +159,11 @@ func (m *Model) viewForm() string {
 	case f.err != "":
 		lines = append(lines, m.st.errMsg.Render(lipgloss.Wrap("✗ "+f.err, w, " ")))
 	default:
-		lines = append(lines, m.st.muted.Render(lipgloss.Wrap(f.hint, w, " ")))
+		hint := f.hint
+		if f.note != nil && f.note() != "" {
+			hint = f.note()
+		}
+		lines = append(lines, m.st.muted.Render(lipgloss.Wrap(hint, w, " ")))
 	}
 	return m.st.box.Render(strings.Join(lines, "\n"))
 }

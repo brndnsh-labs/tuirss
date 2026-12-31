@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -76,5 +77,59 @@ username = "me"
 	}
 	if len(cfg.FreshRSS) != 1 || cfg.FreshRSS[0].Name != "Home" {
 		t.Fatalf("got %+v", cfg.FreshRSS)
+	}
+}
+
+func TestAddFreshRSS(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "sub", "config.toml")
+	one := FreshRSS{Name: "FreshRSS", URL: "https://freshrss.example.com", Username: `od"d\name`}
+	if err := AddFreshRSS(path, one); err != nil { // no file yet
+		t.Fatal(err)
+	}
+
+	// A hand-edited config, linked from elsewhere, with its own permissions.
+	real := filepath.Join(dir, "dotfiles.toml")
+	mine := "# mine\nrefresh_interval = \"1h\" # slow\n\n[local]\nenabled = false"
+	if err := os.WriteFile(real, []byte(mine), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "linked.toml")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	two := FreshRSS{Name: "FreshRSS 2", URL: "https://other.example", Username: "me"}
+	for _, f := range []FreshRSS{one, two} {
+		if err := AddFreshRSS(link, f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg, err := Load(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(cfg.FreshRSS, []FreshRSS{one, two}) || cfg.Local.Enabled || cfg.RefreshInterval.Duration != time.Hour {
+		t.Errorf("config = %+v", cfg)
+	}
+	b, _ := os.ReadFile(real)
+	if !strings.HasPrefix(string(b), mine+"\n\n[[freshrss]]\n") || strings.Contains(string(b), "password_command") {
+		t.Errorf("file = %s", b)
+	}
+	if info, _ := os.Lstat(link); info.Mode()&os.ModeSymlink == 0 {
+		t.Error("the link was replaced by a file")
+	}
+	if info, _ := os.Stat(real); info.Mode().Perm() != 0o600 {
+		t.Errorf("permissions became %v", info.Mode())
+	}
+
+	// Anything that would break the config leaves it alone.
+	if err := AddFreshRSS(link, two); err == nil {
+		t.Error("a duplicate name should be refused")
+	}
+	if after, _ := os.ReadFile(real); string(after) != string(b) {
+		t.Error("a failed change altered the file")
+	}
+	if left, _ := filepath.Glob(filepath.Join(dir, ".config-*")); len(left) != 0 {
+		t.Errorf("left behind %v", left)
 	}
 }

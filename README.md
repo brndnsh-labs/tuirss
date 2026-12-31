@@ -26,25 +26,31 @@ tuirss fetches these itself and keeps everything in a database on your
 computer, so they need no account or server. Press `a` and paste a feed's
 address, or any page that links to its feed. `R` renames a feed or moves it to
 another folder (on a folder, it renames the folder), and `D` unsubscribes.
-To bring feeds over from another reader, export them there as OPML and run
-`tuirss import subscriptions.opml`.
+To bring feeds over from another reader, export them there as OPML and press
+`i`, or run `tuirss import subscriptions.opml`.
 
 ## FreshRSS
 
 1. In FreshRSS, enable the API (Settings → Authentication → "Allow API access")
    and set an API password (Settings → Profile → API management).
-2. Add the account to `~/.config/tuirss/config.toml`:
+2. In tuirss, press `c` and enter your server's address, your username and that
+   API password. tuirss checks them, then starts syncing.
 
-   ```toml
-   [[freshrss]]
-   name = "Home"                       # shown in the sidebar
-   url = "https://freshrss.example.com"
-   username = "your-freshrss-username"
-   # password_command = "pass show freshrss"   # optional; keyring otherwise
-   ```
-3. `tuirss login` — checks the API password and saves it to your keyring.
-4. `tuirss` — read. Changes sync back to the server in the background; if
-   you're offline they're queued and sent on the next sync.
+Changes sync back to the server in the background; if you're offline they're
+queued and sent on the next sync.
+
+The password goes in your keyring, and the account is added to
+`~/.config/tuirss/config.toml`. `tuirss login` does the same from the command
+line. To get the password from a command instead of the keyring, add the account
+to the config yourself:
+
+```toml
+[[freshrss]]
+name = "Home"                       # shown in the sidebar
+url = "https://freshrss.example.com"
+username = "your-freshrss-username"
+password_command = "pass show freshrss"
+```
 
 ## Keys
 

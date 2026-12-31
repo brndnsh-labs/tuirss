@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/brndnsh-labs/tuirss/internal/neterr"
 )
 
 const (
@@ -27,6 +29,9 @@ const (
 
 // ErrBadLogin means the server rejected the username or API password.
 var ErrBadLogin = errors.New("FreshRSS rejected the username or API password")
+
+// ErrAPIOff means the server's admin hasn't allowed API access.
+var ErrAPIOff = errors.New("API access is turned off in FreshRSS; an admin can allow it under Settings → Authentication")
 
 // Client talks to one FreshRSS user's Google Reader API.
 type Client struct {
@@ -61,13 +66,17 @@ func (c *Client) Login(ctx context.Context) error {
 	req.Header.Set("User-Agent", userAgent)
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return err
+		return neterr.Friendly(err)
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 	switch {
 	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
 		return ErrBadLogin
+	case resp.StatusCode == http.StatusBadRequest: // it isn't even shaped like a username
+		return fmt.Errorf("%w: there's no user called %q", ErrBadLogin, c.user)
+	case resp.StatusCode == http.StatusServiceUnavailable && strings.TrimSpace(string(body)) == "Service Unavailable!":
+		return ErrAPIOff
 	case resp.StatusCode == http.StatusNotFound:
 		return fmt.Errorf("no Google Reader API at %s (is the API enabled in FreshRSS under Settings → Authentication?)", c.base)
 	case resp.StatusCode != http.StatusOK:
@@ -170,7 +179,7 @@ func (c *Client) callOpts(ctx context.Context, method, path string, query, form 
 		}
 		resp, err := c.http.Do(req)
 		if err != nil {
-			return err
+			return neterr.Friendly(err)
 		}
 		body, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
 		resp.Body.Close()

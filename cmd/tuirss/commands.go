@@ -42,9 +42,6 @@ func cmdTUI(ctx context.Context, a *app, args []string) error {
 	if len(args) != 0 {
 		return errors.New("usage: tuirss tui")
 	}
-	if len(a.backends) == 0 {
-		return errors.New("no accounts enabled: add a [[freshrss]] account or set local.enabled = true in the config")
-	}
 	opts := tui.Options{
 		Store:           a.store,
 		Backends:        a.backends,
@@ -53,9 +50,11 @@ func cmdTUI(ctx context.Context, a *app, args []string) error {
 		NoImages:        os.Getenv("TUIRSS_IMAGES") == "0",
 		NoAnimations:    !a.cfg.Animations,
 		Notify:          a.cfg.Notifications,
+		Connector:       connector{cfgPath: a.cfgPath, store: a.store},
 	}
 	if a.cfg.Local.Enabled {
 		opts.Subscriber = a.local
+		opts.Import = a.importOPML
 	}
 	return tui.Run(ctx, opts)
 }
@@ -120,16 +119,7 @@ func cmdImport(ctx context.Context, a *app, args []string) error {
 	if len(args) != 1 {
 		return errors.New("usage: tuirss import FILE.opml")
 	}
-	f, err := os.Open(args[0])
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	entries, err := opml.Parse(f)
-	if err != nil {
-		return err
-	}
-	added, skipped, err := a.local.Import(ctx, entries)
+	added, skipped, err := a.importOPML(ctx, args[0])
 	if err != nil {
 		return err
 	}

@@ -178,6 +178,10 @@ func (m *Model) viewReader(w, h int) []string {
 	unread := m.unreadByAcct[m.account().ID]
 	var sub string
 	switch {
+	case len(m.feeds) == 0 && m.account().Kind != store.KindLocal && m.syncing:
+		sub = "fetching your feeds…"
+	case len(m.feeds) == 0 && m.account().Kind != store.KindLocal:
+		sub = "no feeds on " + m.account().Name + " yet"
 	case len(m.feeds) == 0:
 		sub = "press a to add a feed"
 	case unread == 0:

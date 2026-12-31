@@ -76,6 +76,10 @@ func (m *Model) View() tea.View {
 	}
 	l := m.layout()
 	var panes [][]string
+	if m.welcoming() {
+		l = layout{bodyH: l.bodyH}
+		panes = append(panes, m.viewWelcome(m.width, l.bodyH))
+	}
 	if l.side {
 		panes = append(panes, m.viewSidebar(l.sideW, l.bodyH))
 	}
@@ -164,6 +168,9 @@ func (m *Model) viewTitle() string {
 }
 
 func (m *Model) viewHeader(w int) string {
+	if m.welcoming() {
+		return fit(m.st.logo.Render("◆ tuirss"), w)
+	}
 	sep := m.st.crumbSep.Render(" › ")
 	crumbs := []string{m.account().Name}
 	if m.query != "" {
@@ -215,6 +222,8 @@ func (m *Model) viewStatus(w int) string {
 			st = m.st.errMsg
 		}
 		left = " " + st.Render(m.status)
+	case m.welcoming():
+		return fit(" "+m.hints([][2]string{{"j/k", "move"}, {"enter", "choose"}, {"?", "help"}, {"q", "quit"}}), w)
 	case m.open != nil:
 		left = " " + m.hints([][2]string{{"j/k", "next/prev"}, {"space", "page"}, {"s", "star"}, {"e", "full text"}, {"v", "browser"}, {"?", "help"}})
 	default:
