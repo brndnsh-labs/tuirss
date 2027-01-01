@@ -64,6 +64,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case subscribedMsg:
 		m.subscribed(msg)
+	case editedMsg:
+		m.edited(msg)
 	case connectedMsg:
 		m.connected(msg)
 	case importedMsg:
@@ -393,9 +395,11 @@ func (m *Model) searchKey(msg tea.KeyPressMsg) {
 		m.search.Blur()
 		return
 	case "down", "ctrl+n":
+		m.closeReader() // the cursor is leaving the open article
 		m.cursor++
 		return
 	case "up", "ctrl+p":
+		m.closeReader()
 		m.cursor--
 		return
 	}

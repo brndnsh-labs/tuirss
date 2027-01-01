@@ -191,7 +191,7 @@ func TestMenuItemsAllWork(t *testing.T) {
 			t.Parallel()
 			open := func() *Model {
 				m, _ := setup(t)
-				m.subscriber, m.extractor = nil, nil
+				m.extractor = nil
 				press(m, "]")
 				press(m, keys...)
 				press(m, ".")
@@ -347,5 +347,13 @@ func TestHintsFit(t *testing.T) {
 				t.Errorf("%d wide: hints are cut off: %q", w, last)
 			}
 		}
+	}
+}
+
+func TestSearchLeavesTheOpenArticle(t *testing.T) {
+	m, _ := setup(t)
+	press(m, "enter", "/", "down")
+	if m.open != nil || m.cursor != 1 {
+		t.Errorf("open=%v cursor=%d; the keys would act on another article than the open one", m.open != nil, m.cursor)
 	}
 }

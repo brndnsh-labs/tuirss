@@ -71,7 +71,8 @@ func setup(t *testing.T) (*Model, *store.Store) {
 	add("freshrss:home", "News", "Remote Feed", 4)
 
 	m := New(ctx, Options{Store: st, Backends: []backend.Backend{
-		fakeBackend{id: "local"}, fakeBackend{id: "freshrss:home"},
+		&fakeManager{fakeBackend: fakeBackend{id: "local"}, st: st},
+		&fakeManager{fakeBackend: fakeBackend{id: "freshrss:home"}, st: st},
 	}})
 	m.Init()
 	m.Update(tea.WindowSizeMsg{Width: 140, Height: 40})

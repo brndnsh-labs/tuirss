@@ -33,11 +33,12 @@ type Backend struct {
 
 	mu     sync.Mutex
 	client *Client
+	feedMu sync.Mutex // held while changing or reading the server's feeds
 	// newClient is swappable for tests.
 	newClient func(url, user, password string) *Client
 }
 
-var _ backend.Backend = (*Backend)(nil)
+var _ backend.Manager = (*Backend)(nil)
 
 func New(st *store.Store, cfg config.FreshRSS) *Backend {
 	return &Backend{
@@ -92,13 +93,18 @@ func (b *Backend) Sync(ctx context.Context, progress func(backend.Progress)) (ba
 		}
 	}
 	err = b.sync(ctx, c, &res, report, &total)
-	if errors.Is(err, ErrBadLogin) {
-		b.mu.Lock()
-		b.client = nil // re-read the password next time
-		b.mu.Unlock()
-		err = fmt.Errorf("%w (update it with `tuirss login %s`)", err, b.cfg.Name)
+	return res, b.checkLogin(err)
+}
+
+// checkLogin says what to do about a login the server refused.
+func (b *Backend) checkLogin(err error) error {
+	if !errors.Is(err, ErrBadLogin) {
+		return err
 	}
-	return res, err
+	b.mu.Lock()
+	b.client = nil // re-read the password next time
+	b.mu.Unlock()
+	return fmt.Errorf("%w (update it with `tuirss login %s`)", err, b.cfg.Name)
 }
 
 func (b *Backend) sync(ctx context.Context, c *Client, res *backend.SyncResult, report func(string), total *int) error {
@@ -115,33 +121,11 @@ func (b *Backend) sync(ctx context.Context, c *Client, res *backend.SyncResult, 
 	}
 	report("sent changes")
 
-	subs, err := c.Subscriptions(ctx)
-	if err != nil {
-		return fmt.Errorf("listing subscriptions: %w", err)
-	}
-	remote := make([]store.RemoteFeed, 0, len(subs))
-	for _, s := range subs {
-		rf := store.RemoteFeed{RemoteID: s.ID, URL: s.URL, SiteURL: s.HTMLURL, Title: s.Title}
-		for _, cat := range s.Categories {
-			if strings.HasPrefix(cat.ID, labelPrefix) {
-				rf.FolderRemoteID = cat.ID
-				rf.Folder = cat.Label
-				if rf.Folder == "" {
-					rf.Folder = strings.TrimPrefix(cat.ID, labelPrefix)
-				}
-				break
-			}
-		}
-		if rf.URL == "" {
-			rf.URL = s.ID // the url column must be unique and non-empty
-		}
-		remote = append(remote, rf)
-	}
-	feedIDs, err := b.store.SyncFeeds(ctx, acct, remote)
+	feedIDs, err := b.syncFeeds(ctx, c, nil)
 	if err != nil {
 		return err
 	}
-	res.Feeds = len(subs)
+	res.Feeds = len(feedIDs)
 	report("subscriptions")
 
 	unread, err := c.ItemIDs(ctx, readingList, stateRead)
@@ -217,6 +201,9 @@ func (b *Backend) save(ctx context.Context, items []Item, feedIDs map[string]int
 	for feedID, items := range byFeed {
 		n, err := b.store.UpsertItems(ctx, feedID, items)
 		if err != nil {
+			if _, gone := b.store.Feed(ctx, feedID); errors.Is(gone, store.ErrNotFound) {
+				continue // unsubscribed while its articles were being fetched
+			}
 			return added, err
 		}
 		added += n

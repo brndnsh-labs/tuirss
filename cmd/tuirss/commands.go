@@ -55,7 +55,6 @@ func cmdTUI(ctx context.Context, a *app, args []string) error {
 		Connector:       connector{cfgPath: a.cfgPath, store: a.store},
 	}
 	if a.cfg.Local.Enabled {
-		opts.Subscriber = a.local
 		opts.Import = a.importOPML
 	}
 	return tui.Run(ctx, opts)
@@ -98,7 +97,7 @@ func cmdRemove(ctx context.Context, a *app, args []string) error {
 			return errors.New("only local feeds can be removed from the command line")
 		}
 	} else {
-		u, nerr := local.NormalizeURL(args[0])
+		u, nerr := backend.NormalizeURL(args[0])
 		if nerr != nil {
 			return nerr
 		}

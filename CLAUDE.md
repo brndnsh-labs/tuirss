@@ -23,6 +23,14 @@ User docs: README.md. Release process: RELEASING.md. Plans: ROADMAP.md.
   `store.SetRead`, `SetStarred` and `MarkAllRead` queue them. FreshRSS
   `push()` sends them at the start of each sync, and `ApplyRemoteState`
   never overwrites a flag that still has a pending change.
+- **Feed changes on synced accounts are online-only.** `backend.Manager` makes
+  them on the server, then refreshes the store from the server's own list, since
+  FreshRSS can answer OK without doing what was asked.
+- **Cleaned-up local items** (`store.Cleanup`) are remembered in the `cleaned`
+  table, because feeds go on listing them. Anything that deletes items from a
+  feed that stays subscribed has to do the same.
+- **Lists load a page at a time** (`loadMore` in `internal/tui/model.go`), so
+  `m.items` may not be all there is. Count with the store instead.
 - **Stay CGO-free.** SQLite is `modernc.org/sqlite` (pure Go), which is what
   lets GoReleaser cross-compile every target. Don't add C dependencies.
 - **Migrations** are embedded files, `internal/store/migrations/NNNN_name.sql`.

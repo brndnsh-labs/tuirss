@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/brndnsh-labs/tuirss/internal/neterr"
+	"github.com/brndnsh-labs/tuirss/internal/store"
 )
 
 const (
@@ -200,7 +201,7 @@ func (c *Client) callOpts(ctx context.Context, method, path string, query, form 
 			return ErrBadLogin
 		}
 		if resp.StatusCode < 200 || resp.StatusCode > 299 {
-			return fmt.Errorf("%s: server returned %s: %s", path, resp.Status, snippet(body))
+			return &statusError{path: path, code: resp.StatusCode, status: resp.Status, body: snippet(body)}
 		}
 		switch o := out.(type) {
 		case nil:
@@ -215,6 +216,16 @@ func (c *Client) callOpts(ctx context.Context, method, path string, query, form 
 			return nil
 		}
 	}
+}
+
+// statusError is an answer other than success.
+type statusError struct {
+	path, status, body string
+	code               int
+}
+
+func (e *statusError) Error() string {
+	return fmt.Sprintf("%s: server returned %s: %s", e.path, e.status, e.body)
 }
 
 func snippet(b []byte) string {
@@ -361,6 +372,53 @@ func (c *Client) EditTag(ctx context.Context, ids []string, add, remove string) 
 		form.Set("r", remove)
 	}
 	return c.write(ctx, "/reader/api/0/edit-tag", form)
+}
+
+// QuickAdd subscribes to the feed at an address, or the one a page there links
+// to, and returns its stream id.
+func (c *Client) QuickAdd(ctx context.Context, address string) (string, error) {
+	var body string
+	if err := c.callOpts(ctx, http.MethodPost, "/reader/api/0/subscription/quickadd", nil, url.Values{"quickadd": {address}}, &body, true); err != nil {
+		return "", err
+	}
+	var out struct {
+		StreamID string `json:"streamId"`
+		Error    string `json:"error"`
+	}
+	if err := json.Unmarshal([]byte(body), &out); err != nil {
+		return "", fmt.Errorf("adding the feed: unexpected response %q", snippet([]byte(body)))
+	}
+	switch {
+	case out.StreamID != "":
+		return out.StreamID, nil
+	case strings.HasPrefix(out.Error, "Already subscribed"):
+		return "", store.ErrFeedExists
+	case out.Error == "" || strings.HasPrefix(out.Error, "Feed not added"):
+		return "", errors.New("FreshRSS couldn't add a feed from this address")
+	}
+	return "", fmt.Errorf("FreshRSS couldn't add it: %s", snippet([]byte(out.Error)))
+}
+
+// EditSubscriptions renames feeds (if title isn't empty) and moves them to the
+// folder add, which is created if needed. With only remove, the feeds go from
+// that folder to the default one.
+func (c *Client) EditSubscriptions(ctx context.Context, ids []string, title, add, remove string) error {
+	form := url.Values{"ac": {"edit"}, "s": ids}
+	for name, v := range map[string]string{"t": title, "a": add, "r": remove} {
+		if v != "" {
+			form.Set(name, v)
+		}
+	}
+	return c.write(ctx, "/reader/api/0/subscription/edit", form)
+}
+
+func (c *Client) Unsubscribe(ctx context.Context, id string) error {
+	return c.write(ctx, "/reader/api/0/subscription/edit", url.Values{"ac": {"unsubscribe"}, "s": {id}})
+}
+
+// RenameLabel renames a folder. It fails if there's another by that name.
+func (c *Client) RenameLabel(ctx context.Context, from, to string) error {
+	return c.write(ctx, "/reader/api/0/rename-tag", url.Values{"s": {from}, "dest": {to}})
 }
 
 // NormalizeID turns any Google Reader item id form (decimal, bare hex, or

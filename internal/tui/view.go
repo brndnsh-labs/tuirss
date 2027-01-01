@@ -483,8 +483,10 @@ func (m *Model) viewList(w, h int) []string {
 			msg = "No matches"
 		case m.acctErr[m.account().ID] != "" && (len(m.feeds) == 0 || m.view.kind == sideAll):
 			msg = "Couldn't sync " + m.account().Name + "\n\n" + lipgloss.Wrap(m.acctErr[m.account().ID], max(w-6, 10), " ")
-		case len(m.feeds) == 0 && m.account().Kind != store.KindLocal:
+		case len(m.feeds) == 0 && m.syncing:
 			msg = "No subscriptions yet\n\nsyncing with the server…"
+		case len(m.feeds) == 0 && m.account().Kind != store.KindLocal:
+			msg = "No subscriptions yet\n\npress a to add one"
 		case len(m.feeds) == 0:
 			msg = "No feeds yet\n\npress a to add one, or import a list with\ntuirss import feeds.opml"
 		case m.view.kind == sideFeed && m.feedErr(m.view.id) != "":

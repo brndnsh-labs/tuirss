@@ -202,6 +202,7 @@ func newFake(t *testing.T) *fakeServer {
 		}
 		fmt.Fprint(w, "OK")
 	}))
+	f.handleManage(mux, p, authed)
 	f.Server = httptest.NewServer(mux)
 	t.Cleanup(f.Close)
 	return f

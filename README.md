@@ -39,8 +39,12 @@ To bring feeds over from another reader, export them there as OPML and press
 2. In tuirss, press `c` and enter your server's address, your username and that
    API password. tuirss checks them, then starts syncing.
 
-Changes sync back to the server in the background; if you're offline they're
-queued and sent on the next sync.
+What you read and star syncs back to the server in the background; if you're
+offline it's queued and sent on the next sync.
+
+`a`, `R` and `D` work here as they do for local feeds, and change your
+subscriptions on the server, so you need to be online. FreshRSS keeps feeds that
+aren't in a folder in its default one.
 
 The password goes in your keyring, and the account is added to
 `~/.config/tuirss/config.toml`. `tuirss login` does the same from the command
@@ -89,6 +93,11 @@ blocks. Set `TUIRSS_IMAGES=0` to show `▣` placeholders instead.
 
 **Colors** come from your terminal's theme and follow it when it changes. On
 [Omarchy](https://omarchy.org), tuirss also uses the current theme's accent.
+
+**Old articles** are deleted 180 days after you last read them, so the database
+doesn't grow forever. Unread and starred ones are always kept. Set
+`keep_read_days` in the config to change that, or to `0` to keep everything. This
+only affects tuirss's own copy, not what's on a FreshRSS server.
 
 **Animations:** the reader scrolls smoothly, and articles that arrive while
 you're reading pulse briefly as the unread counts count up. Set

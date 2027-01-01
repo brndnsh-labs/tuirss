@@ -24,7 +24,7 @@ type Backend struct {
 	now         func() time.Time
 }
 
-var _ backend.Backend = (*Backend)(nil)
+var _ backend.Manager = (*Backend)(nil)
 
 func New(st *store.Store, fetcher *Fetcher, concurrency int) *Backend {
 	return &Backend{store: st, fetcher: fetcher, concurrency: max(concurrency, 1), now: time.Now}
@@ -131,7 +131,7 @@ func (b *Backend) apply(ctx context.Context, r fetchResult, res *backend.SyncRes
 // Subscribe adds a feed by URL (a feed or a page that links to one) and stores
 // its current items. It returns the feed and how many items it had.
 func (b *Backend) Subscribe(ctx context.Context, rawURL, folder string) (store.Feed, int, error) {
-	u, err := NormalizeURL(rawURL)
+	u, err := backend.NormalizeURL(rawURL)
 	if err != nil {
 		return store.Feed{}, 0, err
 	}
@@ -172,10 +172,24 @@ func (b *Backend) Subscribe(ctx context.Context, rawURL, folder string) (store.F
 	return f, n, err
 }
 
+// EditFeed renames and moves a feed. An empty title goes back to the
+// publisher's own.
+func (b *Backend) EditFeed(ctx context.Context, f store.Feed, title, folder string) error {
+	return b.store.EditFeed(ctx, f, title, folder)
+}
+
+func (b *Backend) RenameFolder(ctx context.Context, f store.Folder, name string) (int64, error) {
+	return b.store.RenameFolder(ctx, f, name)
+}
+
+func (b *Backend) Unsubscribe(ctx context.Context, f store.Feed) error {
+	return b.store.DeleteFeed(ctx, f.ID)
+}
+
 // Import adds OPML entries without fetching them; call Sync afterwards.
 func (b *Backend) Import(ctx context.Context, entries []opml.Entry) (added, skipped int, err error) {
 	for _, e := range entries {
-		u, err := NormalizeURL(e.URL)
+		u, err := backend.NormalizeURL(e.URL)
 		if err != nil {
 			slog.Warn("skipping OPML entry", "url", e.URL, "err", err)
 			skipped++

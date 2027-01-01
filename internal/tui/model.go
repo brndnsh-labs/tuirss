@@ -23,7 +23,6 @@ type Options struct {
 	Backends        []backend.Backend
 	RefreshInterval time.Duration
 	FullText        Extractor  // optional; enables e / E
-	Subscriber      Subscriber // optional; enables a
 	Import          ImportFunc // optional; enables i
 	Connector       Connector  // optional; enables c
 	NoImages        bool       // don't draw inline images even if the terminal can
@@ -131,7 +130,6 @@ type Model struct {
 	excerpts                       map[int64]string
 
 	extractor  Extractor
-	subscriber Subscriber
 	importOPML ImportFunc
 	connector  Connector
 	gfx        gfxState
@@ -218,7 +216,6 @@ func New(ctx context.Context, opts Options) *Model {
 		acctErr:      map[string]string{},
 		unreadOnly:   true,
 		extractor:    opts.FullText,
-		subscriber:   opts.Subscriber,
 		importOPML:   opts.Import,
 		connector:    opts.Connector,
 		gfx:          newGfx(opts.NoImages),

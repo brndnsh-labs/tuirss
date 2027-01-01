@@ -10,18 +10,13 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
+	"github.com/brndnsh-labs/tuirss/internal/backend"
 	"github.com/brndnsh-labs/tuirss/internal/store"
 )
 
-// Managing local subscriptions: a adds a feed, R renames or moves one (or
-// renames a folder), D unsubscribes. FreshRSS feeds are managed on the server.
-
-// Subscriber adds a feed to the local account, given its address or that of a
-// page that links to it. When the account already has the feed, it returns it
-// with store.ErrFeedExists.
-type Subscriber interface {
-	Subscribe(ctx context.Context, rawURL, folder string) (store.Feed, int, error)
-}
+// Managing subscriptions: a adds a feed, R renames or moves one (or renames a
+// folder), D unsubscribes. They work on the account you're in, through its
+// backend, and in the background, since that may be a server.
 
 // form is a small dialog of text fields.
 type form struct {
@@ -179,12 +174,37 @@ func (m *Model) localAccount() (int, bool) {
 	return 0, false
 }
 
-func (m *Model) localFolders() []string {
-	i, ok := m.localAccount()
-	if !ok {
-		return nil
+// manager is the current account's backend, if its feeds can be managed.
+func (m *Model) manager() (backend.Manager, bool) {
+	id := m.account().ID
+	for _, b := range m.backends {
+		if b.AccountID() == id {
+			mgr, ok := b.(backend.Manager)
+			return mgr, ok
+		}
 	}
-	folders, err := m.store.Folders(m.ctx, m.accounts[i].ID)
+	return nil, false
+}
+
+// canManage is manager, with a word about it if there's none.
+func (m *Model) canManage() (backend.Manager, bool) {
+	mgr, ok := m.manager()
+	if !ok {
+		m.flash("local feeds are turned off: set local.enabled = true in the config")
+	}
+	return mgr, ok
+}
+
+// inAccount says which account a form is about, when there are several.
+func (m *Model) inAccount(prefix string) string {
+	if len(m.accounts) < 2 {
+		return ""
+	}
+	return prefix + m.account().Name
+}
+
+func (m *Model) folderNames() []string {
+	folders, err := m.store.Folders(m.ctx, m.account().ID)
 	if err != nil {
 		m.fail(err)
 	}
@@ -198,7 +218,7 @@ func (m *Model) localFolders() []string {
 // knownFolder matches what was typed to an existing folder, so "tech" goes in
 // Tech rather than beside it.
 func (m *Model) knownFolder(name string) string {
-	folders := m.localFolders()
+	folders := m.folderNames()
 	for _, f := range folders {
 		if f == name {
 			return f
@@ -213,34 +233,32 @@ func (m *Model) knownFolder(name string) string {
 }
 
 func (m *Model) askSubscribe() {
-	if _, ok := m.localAccount(); !ok || m.subscriber == nil {
-		m.flash("local feeds are turned off: set local.enabled = true in the config")
+	mgr, ok := m.canManage()
+	if !ok {
 		return
 	}
 	folder := ""
-	if m.account().Kind == store.KindLocal {
-		switch m.view.kind { // most likely wanted beside what's selected
-		case sideFolder:
-			folder = m.view.title
-		case sideFeed:
-			folder = m.view.folder
-		}
+	switch m.view.kind { // most likely wanted beside what's selected
+	case sideFolder:
+		folder = m.view.title
+	case sideFeed:
+		folder = m.view.folder
 	}
-	m.openForm("Add a feed", "enter to add · tab for folder · esc to cancel", m.subscribe,
+	m.openForm("Add a feed"+m.inAccount(" to "), "enter to add · tab for folder · esc to cancel", func() { m.subscribe(mgr) },
 		field{label: "Address", placeholder: "a site or feed, like lwn.net"},
-		field{label: "Folder", value: folder, placeholder: "none", suggest: m.localFolders()})
+		field{label: "Folder", value: folder, placeholder: "none", suggest: m.folderNames()})
 }
 
-func (m *Model) subscribe() {
+func (m *Model) subscribe(mgr backend.Manager) {
 	f := &m.form
 	addr, folder := f.value(0), m.knownFolder(f.value(1))
 	if addr == "" {
 		f.err = "enter the address of a site or feed"
 		return
 	}
-	id, sub := f.id, m.subscriber
+	id := f.id
 	m.runForm("looking for a feed…", func(ctx context.Context) tea.Msg {
-		feed, n, err := sub.Subscribe(ctx, addr, folder)
+		feed, n, err := mgr.Subscribe(ctx, addr, folder)
 		return subscribedMsg{form: id, feed: feed, n: n, err: err}
 	})
 }
@@ -265,33 +283,43 @@ func (m *Model) subscribed(msg subscribedMsg) {
 		if waiting { // otherwise it was cancelled
 			m.form.busy, m.form.err = "", msg.err.Error()
 		}
+		if msg.feed.ID != 0 { // it was added all the same
+			m.feedsChanged()
+			m.syncNow()
+		}
 		return
 	}
 	if waiting {
 		m.closeForm()
-		m.showFeed(msg.feed.ID)
+		m.showFeed(msg.feed)
 	} else {
 		m.feedsChanged() // cancelled too late to stop it
 	}
-	if exists {
+	switch {
+	case exists:
 		m.flash("already subscribed to " + msg.feed.DisplayTitle())
-	} else {
+	case msg.feed.RemoteID != "":
+		m.flash("✓ added " + msg.feed.DisplayTitle() + " · getting its articles…")
+		m.syncNow()
+	default:
 		m.flash(fmt.Sprintf("✓ added %s · %s", msg.feed.DisplayTitle(), plural(msg.n, "article")))
 	}
 }
 
-// showFeed switches to a local feed, unfolding its folder.
-func (m *Model) showFeed(id int64) {
-	if i, ok := m.localAccount(); ok && i != m.acct {
-		m.enterAccount(i)
+// showFeed switches to a feed, unfolding its folder.
+func (m *Model) showFeed(f store.Feed) {
+	for i, a := range m.accounts {
+		if a.ID == f.AccountID && i != m.acct {
+			m.enterAccount(i)
+		}
 	}
-	if f, err := m.store.Feed(m.ctx, id); err == nil {
-		delete(m.collapsed, f.FolderID)
+	if now, err := m.store.Feed(m.ctx, f.ID); err == nil {
+		delete(m.collapsed, now.FolderID)
 	}
 	m.reloadAccounts()
 	m.reloadSidebar()
 	for i, e := range m.side {
-		if e.kind == sideFeed && e.id == id {
+		if e.kind == sideFeed && e.id == f.ID {
 			m.selectSide(i)
 		}
 	}
@@ -334,12 +362,35 @@ func (m *Model) inSidebar(e sideEntry) bool {
 
 // --- editing and unsubscribing ---------------------------------------------
 
-func (m *Model) canManage() bool {
-	if a := m.account(); a.Kind != store.KindLocal {
-		m.flash("manage " + a.Name + "'s feeds on its server; tuirss picks up the changes")
-		return false
+// editedMsg is the outcome of a change to a feed or folder.
+type editedMsg struct {
+	form int // the form it came from, or 0
+	err  error
+	done func() // shows the change
+}
+
+// runEdit makes the form's change in the background.
+func (m *Model) runEdit(work func(ctx context.Context) error, done func()) {
+	id := m.form.id
+	m.runForm("saving…", func(ctx context.Context) tea.Msg {
+		return editedMsg{form: id, err: work(ctx), done: done}
+	})
+}
+
+func (m *Model) edited(msg editedMsg) {
+	waiting := msg.form != 0 && m.overlay == overlayForm && m.form.id == msg.form
+	switch {
+	case msg.err != nil && waiting:
+		m.form.busy, m.form.err = "", msg.err.Error()
+	case msg.err != nil && msg.form == 0:
+		m.fail(msg.err)
+	case msg.err != nil: // it was cancelled
+	default:
+		if waiting {
+			m.closeForm()
+		}
+		msg.done()
 	}
-	return true
 }
 
 // targetFeed is the selected feed or, in lists that mix feeds, the one the
@@ -362,50 +413,59 @@ func (m *Model) targetFeed() (store.Feed, bool) {
 }
 
 func (m *Model) askEdit() {
-	if !m.canManage() {
+	mgr, ok := m.canManage()
+	if !ok {
 		return
 	}
 	if m.query == "" && m.view.kind == sideFolder {
-		m.askRenameFolder()
+		m.askRenameFolder(mgr)
 		return
 	}
 	feed, ok := m.targetFeed()
 	if !ok {
 		return
 	}
-	m.openForm("Edit feed", "enter to save · clear the name to use the feed's own · esc to cancel", func() {
-		if err := m.store.EditFeed(m.ctx, feed, m.form.value(0), m.knownFolder(m.form.value(1))); err != nil {
-			m.form.err = err.Error()
-			return
-		}
-		m.closeForm()
-		if f, err := m.store.Feed(m.ctx, feed.ID); err == nil {
-			delete(m.collapsed, f.FolderID)
-		}
-		m.feedsChanged()
-		m.flash("✓ saved")
+	hint, own := "enter to save · clear the name to use the feed's own · esc to cancel", feed.Title
+	if feed.RemoteID != "" { // the server only keeps the one name
+		hint, own = "enter to save · esc to cancel", ""
+	}
+	m.openForm("Edit feed"+m.inAccount(" in "), hint, func() {
+		title, folder := m.form.value(0), m.knownFolder(m.form.value(1))
+		m.runEdit(func(ctx context.Context) error { return mgr.EditFeed(ctx, feed, title, folder) }, func() {
+			if f, err := m.store.Feed(m.ctx, feed.ID); err == nil {
+				delete(m.collapsed, f.FolderID)
+			}
+			m.feedsChanged()
+			m.flash("✓ saved")
+		})
 	},
-		field{label: "Name", value: feed.DisplayTitle(), placeholder: feed.Title},
-		field{label: "Folder", value: feed.FolderName, placeholder: "none", suggest: m.localFolders()})
+		field{label: "Name", value: feed.DisplayTitle(), placeholder: own},
+		field{label: "Folder", value: feed.FolderName, placeholder: "none", suggest: m.folderNames()})
 }
 
-func (m *Model) askRenameFolder() {
+func (m *Model) askRenameFolder(mgr backend.Manager) {
 	folder := store.Folder{ID: m.view.id, AccountID: m.account().ID, Name: m.view.title}
-	m.openForm("Rename folder", "enter to save · an existing folder's name merges the two · esc to cancel", func() {
-		id, err := m.store.RenameFolder(m.ctx, folder, m.form.value(0))
-		if err != nil {
-			m.form.err = err.Error()
-			return
-		}
-		m.closeForm()
-		m.view.id = id
-		m.feedsChanged()
-		m.flash("✓ saved")
+	m.openForm("Rename folder"+m.inAccount(" in "), "enter to save · an existing folder's name merges the two · esc to cancel", func() {
+		name, id := m.form.value(0), folder.ID
+		m.runEdit(func(ctx context.Context) (err error) {
+			id, err = mgr.RenameFolder(ctx, folder, name)
+			return err
+		}, func() {
+			if m.view.kind == sideFolder && m.view.id == folder.ID {
+				m.view.id = id
+			}
+			if m.collapsed[folder.ID] {
+				m.collapsed[id] = true
+			}
+			m.feedsChanged()
+			m.flash("✓ saved")
+		})
 	}, field{label: "Name", value: folder.Name})
 }
 
 func (m *Model) askUnsubscribe() {
-	if !m.canManage() {
+	mgr, ok := m.canManage()
+	if !ok {
 		return
 	}
 	feed, ok := m.targetFeed()
@@ -417,16 +477,22 @@ func (m *Model) askUnsubscribe() {
 		m.fail(err)
 		return
 	}
-	prompt := fmt.Sprintf("Unsubscribe from %s and delete its articles?", feed.DisplayTitle())
+	where := ""
+	if feed.RemoteID != "" {
+		where = " on the server"
+	}
+	prompt := fmt.Sprintf("Unsubscribe from %s and delete its articles%s?", feed.DisplayTitle(), where)
 	if starred > 0 {
-		prompt = fmt.Sprintf("Unsubscribe from %s and delete its articles, %d starred?", feed.DisplayTitle(), starred)
+		prompt = fmt.Sprintf("Unsubscribe from %s and delete its articles%s, %d starred?", feed.DisplayTitle(), where, starred)
 	}
 	m.confirm = &confirmation{prompt: prompt, yes: func() {
-		if err := m.store.DeleteFeed(m.ctx, feed.ID); err != nil {
-			m.fail(err)
-			return
-		}
-		m.feedsChanged()
-		m.flash("✓ unsubscribed from " + feed.DisplayTitle())
+		m.flash("unsubscribing from " + feed.DisplayTitle() + "…")
+		ctx := m.ctx
+		m.do(func() tea.Msg {
+			return editedMsg{err: mgr.Unsubscribe(ctx, feed), done: func() {
+				m.feedsChanged()
+				m.flash("✓ unsubscribed from " + feed.DisplayTitle())
+			}}
+		})
 	}}
 }
