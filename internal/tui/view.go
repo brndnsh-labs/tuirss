@@ -57,9 +57,13 @@ func (m *Model) layout() layout {
 		l.readerY = l.top + l.listH + 1
 		return l
 	}
+	if m.inFeeds && !open && w < 60 {
+		l.side, l.sideW = true, w // no room for anything beside it
+		return l
+	}
 	l.list = !open || w >= 110
 	l.reader = open || w >= threePanes
-	l.side = m.showSidebar && w >= 60 && !(open && w < threePanes)
+	l.side = (m.showSidebar || m.inFeeds) && w >= 60 && !(open && w < threePanes)
 
 	panes := 0
 	for _, on := range []bool{l.side, l.list, l.reader} {
@@ -145,6 +149,9 @@ func (m *Model) View() tea.View {
 		}
 		x := max((m.width-lipgloss.Width(box))/2, 0)
 		y := max((m.height-lipgloss.Height(box))/3, 0)
+		if m.overlay == overlayMenu {
+			x, y = m.menuPosition(l, lipgloss.Width(box), lipgloss.Height(box))
+		}
 		screen = lipgloss.NewCompositor(
 			lipgloss.NewLayer(screen),
 			lipgloss.NewLayer(box).X(x).Y(y).Z(1),
@@ -220,7 +227,7 @@ func (m *Model) viewHeader(w int) string {
 	var right string
 	switch {
 	case m.query != "":
-		right = fmt.Sprintf("%d results", len(m.items))
+		right = plural(len(m.items), "result")
 	case m.view.kind == sideStarred:
 		right = fmt.Sprintf("%d starred", len(m.items))
 	case m.unreadOnly:
@@ -241,29 +248,6 @@ func (m *Model) viewHeader(w int) string {
 }
 
 func (m *Model) viewStatus(w int) string {
-	var left string
-	switch {
-	case m.confirm != nil:
-		left = m.st.key.Render(" ? ") + m.confirm.prompt + m.st.status.Render("  y/n")
-	case m.searching:
-		m.search.SetWidth(max(w-30, 10))
-		left = " " + m.search.View()
-	case m.pendingG:
-		left = m.st.status.Render(" g… ") + m.hints([][2]string{{"a", "all"}, {"s", "starred"}, {"u", "jump to feed"}, {"1-9", "account"}, {"g", "top"}})
-	case m.status != "":
-		st := m.st.ok
-		if m.statusErr {
-			st = m.st.errMsg
-		}
-		left = " " + st.Render(m.status)
-	case m.welcoming():
-		return fit(" "+m.hints([][2]string{{"j/k", "move"}, {"enter", "choose"}, {"?", "help"}, {"q", "quit"}}), w)
-	case m.open != nil:
-		left = " " + m.hints([][2]string{{"j/k", "next/prev"}, {"space", "page"}, {"s", "star"}, {"e", "full text"}, {"v", "browser"}, {"?", "help"}})
-	default:
-		left = " " + m.hints([][2]string{{"j/k", "read"}, {"J/K", "feeds"}, {"a", "add feed"}, {"g u", "jump"}, {"/", "search"}, {"r", "refresh"}, {"?", "help"}})
-	}
-
 	var right string
 	switch {
 	case m.syncing:
@@ -284,15 +268,50 @@ func (m *Model) viewStatus(w int) string {
 			right = m.st.status.Render(fmt.Sprintf("%3.0f%%  ", pct*100)) + right
 		}
 	}
+	if m.welcoming() {
+		right = ""
+	}
+	room := w - ansi.StringWidth(right) - 3
+
+	var left string
+	switch {
+	case m.confirm != nil:
+		left = m.st.key.Render(" ? ") + m.confirm.prompt + m.st.status.Render("  y/n")
+	case m.overlay == overlayMenu:
+		left = " " + m.hints(room, [][2]string{{"↑↓", "choose"}, {"enter", "do it"}, {"esc", "close"}})
+	case m.searching:
+		m.search.SetWidth(max(w-30, 10))
+		left = " " + m.search.View()
+	case m.pendingG:
+		left = m.st.status.Render(" g… ") + m.hints(room-4, [][2]string{{"u", "jump to feed"}, {"a", "all"}, {"s", "starred"}, {"1-9", "account"}, {"g", "top"}})
+	case m.status != "":
+		st := m.st.ok
+		if m.statusErr {
+			st = m.st.errMsg
+		}
+		left = " " + st.Render(m.status)
+	case m.welcoming():
+		left = " " + m.hints(room, [][2]string{{"↑↓", "choose"}, {"enter", "select"}, {"?", "help"}, {"q", "quit"}})
+	default:
+		left = " " + m.hints(room, m.placeHints())
+	}
 	return spread(left, right+" ", w)
 }
 
-func (m *Model) hints(pairs [][2]string) string {
-	var parts []string
-	for _, p := range pairs {
-		parts = append(parts, m.st.key.Render(p[0])+" "+m.st.status.Render(p[1]))
+// hints shows keys and what they do, as many as there's room for.
+func (m *Model) hints(room int, pairs [][2]string) string {
+	var out string
+	for i, p := range pairs {
+		next := m.st.key.Render(p[0]) + " " + m.st.status.Render(p[1])
+		if i > 0 {
+			next = m.st.status.Render(" · ") + next
+		}
+		if ansi.StringWidth(out+next) > room && i > 0 {
+			break
+		}
+		out += next
 	}
-	return strings.Join(parts, m.st.status.Render(" · "))
+	return out
 }
 
 // --- sidebar ---------------------------------------------------------------
@@ -315,7 +334,15 @@ func (m *Model) viewSidebar(w, h int) []string {
 		if m.acctErr[a.ID] != "" {
 			count = m.st.sideErr.Render("!") + " " + count
 		}
-		top = append(top, spread(" "+mark+" "+name, count+" ", w))
+		bar, focused := " ", m.onAccount && i == m.acct
+		if focused {
+			bar = m.st.bar.Render("▌")
+		}
+		row := fit(spread(bar+mark+" "+name, count+" ", w), w)
+		if focused {
+			row = m.st.tint(row)
+		}
+		top = append(top, row)
 	}
 	if len(m.accounts) == 0 {
 		top = append(top, m.st.sideEmpty.Render(" no accounts configured"))
@@ -350,6 +377,10 @@ func (m *Model) viewSidebar(w, h int) []string {
 	// the count, each after a space
 	spark := w-(1+2+2)-sideSparkMinTitle-(1+sideSparkDays)-(1+countW)-1 >= 0
 
+	m.sideRowY = len(top) + m.sideCursor - m.sideOffset
+	if m.onAccount {
+		m.sideRowY = m.acct
+	}
 	lines := top
 	for i := m.sideOffset; i < end; i++ {
 		lines = append(lines, m.sideRow(m.side[i], i == m.sideCursor, w, countW, spark))
@@ -361,6 +392,7 @@ func (m *Model) viewSidebar(w, h int) []string {
 }
 
 func (m *Model) sideRow(e sideEntry, selected bool, w, countW int, spark bool) string {
+	focused := selected && m.inFeeds && !m.onAccount
 	var icon string
 	switch e.kind {
 	case sideStarred:
@@ -386,7 +418,7 @@ func (m *Model) sideRow(e sideEntry, selected bool, w, countW int, spark bool) s
 		title = m.st.sideSel.Render(e.title)
 	}
 	bar := " "
-	if selected {
+	if focused {
 		bar = m.st.bar.Render("▌")
 	}
 	indent := strings.Repeat("  ", e.depth)
@@ -408,7 +440,7 @@ func (m *Model) sideRow(e sideEntry, selected bool, w, countW int, spark bool) s
 		right = line + " " + right
 	}
 	row := fit(left, w-ansi.StringWidth(right)-2) + " " + right + " "
-	if selected {
+	if focused {
 		row = m.st.tint(row)
 	}
 	return row
@@ -475,6 +507,7 @@ func (m *Model) viewList(w, h int) []string {
 	var entries []entry
 	y, lastDay := 0, ""
 	var top, bottom int // the cursor's rows, with the heading above it
+	var cursorY int     // and without
 	for i, it := range m.items {
 		start := y
 		if d := dayLabel(it.PublishedAt, now); d != lastDay {
@@ -483,6 +516,9 @@ func (m *Model) viewList(w, h int) []string {
 			y++
 		}
 		entries = append(entries, entry{y: y, item: i})
+		if i == m.cursor {
+			cursorY = y
+		}
 		y += r.height(it)
 		if i == m.cursor {
 			top, bottom = start, y
@@ -498,6 +534,7 @@ func (m *Model) viewList(w, h int) []string {
 		m.listOffset = top - margin
 	}
 	m.listOffset = clamp(m.listOffset, 0, max(y-h, 0))
+	m.cursorTop, m.cursorEnd = cursorY-m.listOffset, bottom-m.listOffset
 
 	lines := make([]string, 0, h)
 	for i, e := range entries {
@@ -510,7 +547,7 @@ func (m *Model) viewList(w, h int) []string {
 		}
 		rows := []string{" " + m.st.day.Render(strings.ToUpper(e.day))}
 		if e.item >= 0 {
-			rows = r.rows(m.items[e.item], e.item == m.cursor)
+			rows = r.rows(m.items[e.item], e.item == m.cursor && !m.inFeeds)
 		}
 		for j, row := range rows {
 			if at := e.y + j; at >= m.listOffset && at < m.listOffset+h {

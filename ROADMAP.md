@@ -31,6 +31,8 @@
 - [x] Desktop notifications for new articles (`notifications = true`)
 - [x] Easier skimming: bold headlines on up to two lines, a compact list (`d`),
       and the list above the article in half-width windows
+- [x] Get around with the arrow keys, a menu of actions (`.`), and opening an
+      article's links from the keyboard
 - Manage FreshRSS subscriptions from inside the TUI
 - Rename, edit and remove accounts from inside the TUI
 - `:` command palette (`:subscribe`, `:import`, `:unsubscribe`, …)
