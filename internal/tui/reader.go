@@ -86,6 +86,9 @@ func (m *Model) article(it store.Item, w, bodyH int) (string, []string) {
 		meta = append(meta, dayLabel(it.PublishedAt, m.now())+", "+it.PublishedAt.Local().Format("3:04 PM"))
 	}
 	meta = append(meta, fmt.Sprintf("%d min read", render.ReadingMinutes(htmltext.PlainText(body))))
+	for i := range meta { // only break lines between the parts
+		meta[i] = strings.ReplaceAll(meta[i], " ", "\u00a0")
+	}
 	b.WriteString(m.articleHead(it, strings.Join(meta, " · "), w))
 	headRows := strings.Count(b.String(), "\n")
 	if banner != "" {
@@ -210,7 +213,7 @@ func (m *Model) viewReader(w, h int) []string {
 	default:
 		sub = fmt.Sprintf("%d unread across %s", unread, plural(len(m.feeds), "feed"))
 	}
-	hint := m.st.muted.Render("press ") + m.st.key.Render("j") + m.st.muted.Render(" to start reading · ") +
+	hint := m.st.muted.Render("press ") + m.st.key.Render("enter") + m.st.muted.Render(" to start reading · ") +
 		m.st.key.Render("?") + m.st.muted.Render(" for keys")
 	content := lipgloss.JoinVertical(lipgloss.Center,
 		m.st.splashLogo.Render(logo), "", m.st.splash.Render(sub), "", hint)

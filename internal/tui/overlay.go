@@ -20,6 +20,8 @@ func (m *Model) viewOverlay() string {
 		return m.viewPicker()
 	case overlayForm:
 		return m.viewForm()
+	case overlayMenu:
+		return m.viewMenu()
 	}
 	return ""
 }
@@ -28,45 +30,38 @@ var helpSections = []struct {
 	title string
 	keys  [][2]string
 }{
+	{"Getting around", [][2]string{
+		{"↑ ↓", "move, or scroll the article"},
+		{"→  enter", "go in: feeds, list, article"},
+		{"←  esc", "go back"},
+		{".", "menu: what you can do here"},
+		{"tab", "feeds ⇄ articles"},
+		{"g u", "jump to a feed"},
+		{"/", "search"},
+		{"home / end", "top / bottom"},
+	}},
 	{"Reading", [][2]string{
 		{"j / k", "next / previous article"},
-		{"n / p", "move without opening"},
-		{"o  enter", "open / close article"},
 		{"space", "page down, then next article"},
-		{"⇧space  b", "page up, then previous"},
-		{"ctrl+d / u", "half page down / up"},
-		{"gg / G", "first / last article"},
+		{"b", "page up, then previous"},
+		{"→", "links in the article"},
+		{"f", "hide the list"},
 	}},
 	{"Articles", [][2]string{
-		{"s", "star"},
-		{"m", "toggle read"},
+		{"s / m", "star / toggle read"},
 		{"A", "mark all here as read"},
-		{"e", "full article ⇄ feed text"},
-		{"E", "always full text for feed"},
-		{"v", "open in browser"},
-		{"y", "copy link"},
+		{"v / y", "open in browser / copy link"},
+		{"e / E", "full text: this one / feed"},
 		{"t", "unread only ⇄ all"},
-	}},
-	{"Feeds & accounts", [][2]string{
-		{"J / K", "next / previous feed"},
-		{"g u", "jump to a feed"},
-		{"g a / g s", "all articles / starred"},
-		{"x", "collapse folder"},
-		{"a / i", "add a feed / import OPML"},
-		{"c", "connect FreshRSS"},
-		{"R", "rename / move feed"},
-		{"D", "unsubscribe"},
-		{"[ / ]", "previous / next account"},
-		{"g 1-9", "go to account"},
-	}},
-	{"View", [][2]string{
-		{"/", "search"},
-		{"u", "toggle sidebar"},
 		{"d", "compact list ⇄ roomy"},
-		{"f", "focus article"},
-		{"esc", "back"},
-		{"r", "refresh now"},
-		{"q", "quit"},
+	}},
+	{"Feeds & app", [][2]string{
+		{"J / K", "next / previous feed"},
+		{"a / i / c", "add / import / FreshRSS"},
+		{"R / D", "rename or move / unsubscribe"},
+		{"[ / ]", "switch account"},
+		{"u", "hide the sidebar"},
+		{"r / q", "refresh / quit"},
 	}},
 }
 
@@ -164,6 +159,7 @@ func (m *Model) pickerKey(msg tea.KeyPressMsg) {
 			for i, e := range m.side {
 				if e.key() == target.key() {
 					m.selectSide(i)
+					m.goToList()
 				}
 			}
 		}

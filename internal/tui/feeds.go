@@ -357,7 +357,7 @@ func (m *Model) targetFeed() (store.Feed, bool) {
 			return f, true
 		}
 	}
-	m.flash("select a feed with J/K first")
+	m.flash("select a feed first: ← goes to your feeds")
 	return store.Feed{}, false
 }
 

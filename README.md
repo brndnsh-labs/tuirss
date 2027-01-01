@@ -1,7 +1,7 @@
 # tuirss
 
 A terminal RSS reader for local feeds and FreshRSS, with Google Reader-style
-keyboard navigation. See [ROADMAP.md](ROADMAP.md) for what's next.
+keyboard shortcuts. See [ROADMAP.md](ROADMAP.md) for what's next.
 
 ## Install
 
@@ -54,9 +54,18 @@ password_command = "pass show freshrss"
 
 ## Keys
 
-Google Reader style: `j`/`k` next/previous article, `space` page/next,
-`s` star, `m` toggle read, `v` open in browser, `J`/`K` next/previous feed,
-`g u` jump to a feed, `[`/`]` switch account, `/` search, `?` all keys.
+The arrow keys are enough to get around. tuirss has three places: your feeds,
+their headlines, and the open article. `↑`/`↓` move through the one you're in
+(or scroll the article), `→` or `enter` goes in, and `←` or `esc` goes back.
+
+`.` opens a menu of what you can do where you are, such as starring an article
+or renaming a feed, with each action's shortcut beside it. In an open article,
+`enter` opens it too, and `→` lists the article's links.
+
+Google Reader's keys work as well: `j`/`k` open the next/previous article,
+`space` pages down and then goes on to the next one, `s` stars, `m` toggles
+read, `v` opens the browser, `J`/`K` switch feeds and `g u` jumps to one.
+`/` searches, `[`/`]` switch accounts, and `?` shows all keys.
 
 **Layout** follows the window. Wide ones show the sidebar, list and article
 side by side; in a tall half-screen tile, the list moves above the open

@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"image/color"
 	"strings"
 	"testing"
@@ -12,28 +13,31 @@ import (
 func resize(m *Model, w, h int) { m.Update(tea.WindowSizeMsg{Width: w, Height: h}) }
 
 func TestLayoutAddsUp(t *testing.T) {
-	m, _ := setup(t)
 	for _, open := range []bool{false, true} {
-		if open {
-			press(m, "j")
-		}
-		for w := 20; w <= 220; w += 3 {
-			for _, h := range []int{8, 24, 30, 36, 52, 80} {
-				resize(m, w, h)
-				l := m.layout()
-				if l.stacked {
-					if l.listH+1+l.readerH != l.bodyH || l.readerY != l.top+l.listH+1 || l.readerW != w {
-						t.Fatalf("%dx%d stacked: %+v", w, h, l)
-					}
-				} else if l.reader && l.readerX+l.readerW != w {
-					t.Fatalf("%dx%d: the article ends at %d: %+v", w, h, l.readerX+l.readerW, l)
-				}
-				if open && !l.reader || !open && !l.list {
-					t.Fatalf("%dx%d open=%v: %+v", w, h, open, l)
-				}
-				checkView(t, m)
+		t.Run(fmt.Sprintf("open=%v", open), func(t *testing.T) {
+			t.Parallel()
+			m, _ := setup(t)
+			if open {
+				press(m, "j")
 			}
-		}
+			for w := 20; w <= 220; w += 3 {
+				for _, h := range []int{8, 24, 30, 36, 52, 80} {
+					resize(m, w, h)
+					l := m.layout()
+					if l.stacked {
+						if l.listH+1+l.readerH != l.bodyH || l.readerY != l.top+l.listH+1 || l.readerW != w {
+							t.Fatalf("%dx%d stacked: %+v", w, h, l)
+						}
+					} else if l.reader && l.readerX+l.readerW != w {
+						t.Fatalf("%dx%d: the article ends at %d: %+v", w, h, l.readerX+l.readerW, l)
+					}
+					if open && !l.reader || !open && !l.list {
+						t.Fatalf("%dx%d open=%v: %+v", w, h, open, l)
+					}
+					checkView(t, m)
+				}
+			}
+		})
 	}
 }
 

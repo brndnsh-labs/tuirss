@@ -5,6 +5,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"time"
 
@@ -77,6 +78,7 @@ const (
 	overlayHelp
 	overlayPicker
 	overlayForm
+	overlayMenu
 )
 
 type confirmation struct {
@@ -107,6 +109,8 @@ type Model struct {
 	side       []sideEntry
 	sideCursor int
 	sideOffset int
+	inFeeds    bool // the keyboard is in the sidebar (see nav.go)
+	onAccount  bool // on an account there, above the feeds
 	collapsed  map[int64]bool
 	view       sideEntry
 	unreadOnly bool
@@ -115,7 +119,9 @@ type Model struct {
 	cursor     int
 	listOffset int
 	compact    bool // one line per article
-	excerpts   map[int64]string
+	// Where the selected rows were last drawn in their panes, for the menu.
+	sideRowY, cursorTop, cursorEnd int
+	excerpts                       map[int64]string
 
 	extractor  Extractor
 	subscriber Subscriber
@@ -147,6 +153,7 @@ type Model struct {
 
 	overlay overlayKind
 	picker  picker
+	menu    menu
 	form    form
 
 	setupCursor int // on the welcome screen
@@ -393,7 +400,7 @@ func (m *Model) selectSide(i int) {
 	if i < 0 || i >= len(m.side) {
 		return
 	}
-	m.sideCursor = i
+	m.sideCursor, m.onAccount = i, false
 	m.view = m.side[i]
 	m.query = ""
 	m.closeReader()
@@ -443,6 +450,12 @@ func (m *Model) loadItems(keepID int64, preserve bool) {
 		m.fail(err)
 		return
 	}
+	if m.open != nil {
+		items = m.keepOpen(items)
+	}
+	if m.open != nil {
+		keepID = m.open.ID
+	}
 	m.items = items
 	if !preserve {
 		m.cursor, m.listOffset = 0, 0
@@ -457,6 +470,28 @@ func (m *Model) loadItems(keepID int64, preserve bool) {
 	m.cursor = clamp(m.cursor, 0, max(len(items)-1, 0))
 }
 
+// keepOpen puts the open article back in its place if a reload dropped it, as
+// when it was unstarred while reading the starred ones: the list's cursor has
+// to be on it. If it was deleted, the reader closes.
+func (m *Model) keepOpen(items []store.Item) []store.Item {
+	id := m.open.ID
+	if slices.ContainsFunc(items, func(it store.Item) bool { return it.ID == id }) {
+		return items
+	}
+	it, err := m.store.Item(m.ctx, id)
+	if err != nil {
+		m.closeReader()
+		return items
+	}
+	at := slices.IndexFunc(items, func(o store.Item) bool {
+		return o.PublishedAt.Before(it.PublishedAt) || o.PublishedAt.Equal(it.PublishedAt) && o.ID < id
+	})
+	if at < 0 {
+		at = len(items)
+	}
+	return slices.Insert(items, at, it)
+}
+
 func (m *Model) current() *store.Item {
 	if m.cursor >= 0 && m.cursor < len(m.items) {
 		return &m.items[m.cursor]
@@ -468,6 +503,7 @@ func (m *Model) openAt(i int) {
 	if i < 0 || i >= len(m.items) {
 		return
 	}
+	m.goToList()
 	m.cursor = i
 	it := m.items[i]
 	m.open = &it

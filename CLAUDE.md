@@ -37,6 +37,10 @@ User docs: README.md. Release process: RELEASING.md. Plans: ROADMAP.md.
   theme) reports, in `internal/tui/theme.go`; use `p.muted` for text, since
   palette color 8 is unreadable in many themes. Backgrounds go through
   `styles.tint`, which does nothing until the terminal's background is known.
+- **Getting around** (`internal/tui/nav.go`): the keyboard is in the feeds, the
+  list or the article (`Model.place`). Arrows, enter and escape follow that,
+  and an open article is always the one under the list's cursor. Menu items
+  press their own shortcut, so add the key first.
 - **List rows vary in height.** `itemRenderer.height` must match what
   `itemRenderer.rows` draws, since scrolling is worked out from it.
 - **Redrawing the open article in place** is `readerStale = true`. Clearing
@@ -75,5 +79,6 @@ User docs: README.md. Release process: RELEASING.md. Plans: ROADMAP.md.
 - The repo is public: docs and examples use generic names
   (`freshrss.example.com`), never the maintainer's own servers or accounts.
 - Update ROADMAP.md when a feature is finished or deferred.
-- New user-facing keys go in the help overlay (`helpSections` in
-  `internal/tui/overlay.go`) and, if notable, in the README.
+- New user-facing keys go in the menu (`openMenu` in `internal/tui/menu.go`)
+  where they apply, the help overlay (`helpSections` in
+  `internal/tui/overlay.go`) and, if notable, the README.

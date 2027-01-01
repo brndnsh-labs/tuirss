@@ -88,6 +88,22 @@ func press(m *Model, keys ...string) {
 			msg = tea.KeyPressMsg{Code: tea.KeyEnter}
 		case "esc":
 			msg = tea.KeyPressMsg{Code: tea.KeyEscape}
+		case "tab":
+			msg = tea.KeyPressMsg{Code: tea.KeyTab}
+		case "up":
+			msg = tea.KeyPressMsg{Code: tea.KeyUp}
+		case "down":
+			msg = tea.KeyPressMsg{Code: tea.KeyDown}
+		case "left":
+			msg = tea.KeyPressMsg{Code: tea.KeyLeft}
+		case "right":
+			msg = tea.KeyPressMsg{Code: tea.KeyRight}
+		case "home":
+			msg = tea.KeyPressMsg{Code: tea.KeyHome}
+		case "end":
+			msg = tea.KeyPressMsg{Code: tea.KeyEnd}
+		case "pgdown":
+			msg = tea.KeyPressMsg{Code: tea.KeyPgDown}
 		default:
 			r := []rune(k)[0]
 			msg = tea.KeyPressMsg{Code: r, Text: k}
@@ -292,9 +308,15 @@ func TestLayoutsAtManySizes(t *testing.T) {
 	press(m, "]")
 	for _, size := range [][2]int{{200, 50}, {140, 40}, {120, 30}, {100, 30}, {80, 24}, {60, 20}, {40, 12}} {
 		m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
-		press(m, "esc")
+		if m.open != nil {
+			press(m, "esc")
+		}
 		checkView(t, m)
-		press(m, "j")
+		press(m, "esc") // into the feeds
+		checkView(t, m)
+		press(m, ".")
+		checkView(t, m)
+		press(m, "esc", "tab", "j")
 		checkView(t, m)
 		press(m, "f")
 		checkView(t, m)
