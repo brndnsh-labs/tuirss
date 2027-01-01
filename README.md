@@ -3,6 +3,9 @@
 A terminal RSS reader for local feeds and FreshRSS, with Google Reader-style
 keyboard shortcuts. See [ROADMAP.md](ROADMAP.md) for what's next.
 
+![tuirss in a wide window: feeds on the left, headlines in the middle, and an
+open article with an image on the right](docs/screenshot.png)
+
 ## Install
 
 **Download:** grab the archive for your system from
@@ -72,6 +75,8 @@ side by side; in a tall half-screen tile, the list moves above the open
 article, so both get the full width. `d` switches to a compact list with one
 line per article (`compact_list = true` in the config makes that the default),
 `u` hides the sidebar, and `f` shows only the article.
+
+<img src="docs/half-width.png" width="480" alt="tuirss in a half-screen window, with the list above the open article">
 
 **Full articles:** for feeds that only send a teaser, `e` fetches the article
 from the web page and shows it in the reader (cached after the first fetch);
