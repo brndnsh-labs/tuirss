@@ -27,6 +27,7 @@ type Options struct {
 	Connector       Connector  // optional; enables c
 	NoImages        bool       // don't draw inline images even if the terminal can
 	Notify          bool       // desktop notifications for articles that arrive while you're elsewhere
+	Compact         bool       // one line per article in the list
 	NoAnimations    bool       // no smooth scrolling or arrival highlights
 }
 
@@ -113,6 +114,7 @@ type Model struct {
 	items      []store.Item
 	cursor     int
 	listOffset int
+	compact    bool // one line per article
 	excerpts   map[int64]string
 
 	extractor  Extractor
@@ -206,6 +208,7 @@ func New(ctx context.Context, opts Options) *Model {
 		gfx:          newGfx(opts.NoImages),
 		animate:      !opts.NoAnimations,
 		notify:       opts.Notify,
+		compact:      opts.Compact,
 		fresh:        map[int64]time.Time{},
 		tweens:       map[string]tween{},
 		fullMode:     map[int64]bool{},

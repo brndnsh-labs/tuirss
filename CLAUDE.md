@@ -35,7 +35,10 @@ User docs: README.md. Release process: RELEASING.md. Plans: ROADMAP.md.
   tuirss follows the terminal's theme. Don't hard-code RGB colors. Secondary
   text and the accent are derived from what the terminal (or Omarchy's current
   theme) reports, in `internal/tui/theme.go`; use `p.muted` for text, since
-  palette color 8 is unreadable in many themes.
+  palette color 8 is unreadable in many themes. Backgrounds go through
+  `styles.tint`, which does nothing until the terminal's background is known.
+- **List rows vary in height.** `itemRenderer.height` must match what
+  `itemRenderer.rows` draws, since scrolling is worked out from it.
 - **Redrawing the open article in place** is `readerStale = true`. Clearing
   `readerKey` sends the reader back to the top.
 - **Upgrading `modernc.org/sqlite`:** keep `modernc.org/libc` at exactly the

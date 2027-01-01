@@ -129,24 +129,18 @@ func (m *Model) viewImages(l layout) []tea.Image {
 	if p := m.gfx.protocol; m.scroll.active && (p == tea.ImageProtocolSixel || p == tea.ImageProtocolITerm2) {
 		return nil
 	}
-	x := 0
-	if l.side {
-		x += l.sideW + 1
-	}
-	if l.list {
-		x += l.listW + 1
-	}
-	pane := image.Rect(x, 1, x+l.readerW, 1+l.bodyH)
+	pane := image.Rect(l.readerX, l.readerY, l.readerX+l.readerW, l.readerY+l.readerH)
+	pad, _ := column(l.readerW)
 	var out []tea.Image
 	for _, p := range m.gfx.place {
-		top := 1 + p.line - m.reader.YOffset()
+		top := l.readerY + p.line - m.reader.YOffset()
 		img, ok := m.gfx.cache.Image(p.src)
 		if !ok || top+p.rows <= pane.Min.Y || top >= pane.Max.Y {
 			continue
 		}
 		out = append(out, tea.Image{
 			Image: img, Key: p.src, Clip: &pane,
-			X: x + readerPad, Y: top, Width: p.cols, Height: p.rows,
+			X: l.readerX + pad, Y: top, Width: p.cols, Height: p.rows,
 		})
 	}
 	return out

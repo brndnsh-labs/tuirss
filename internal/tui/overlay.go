@@ -62,6 +62,7 @@ var helpSections = []struct {
 	{"View", [][2]string{
 		{"/", "search"},
 		{"u", "toggle sidebar"},
+		{"d", "compact list ⇄ roomy"},
 		{"f", "focus article"},
 		{"esc", "back"},
 		{"r", "refresh now"},

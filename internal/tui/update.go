@@ -26,13 +26,17 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.cmds = m.cmds[:0]
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
+		if msg.Width == m.width && msg.Height == m.height {
+			break // the answer to the check below: nothing new
+		}
 		m.width, m.height = msg.Width, msg.Height
 		m.resizes++
 		n := m.resizes
 		m.do(tea.Tick(resizeSettle, func(time.Time) tea.Msg { return resizeSettledMsg{n} }))
 	case resizeSettledMsg:
 		if msg.n == m.resizes {
-			m.do(tea.Sequence(tea.Raw(resetScrollRegion), tea.ClearScreen))
+			// A resize during startup can be missed, so ask for the size too.
+			m.do(tea.Sequence(tea.Raw(resetScrollRegion), tea.ClearScreen, tea.RequestWindowSize))
 		}
 	case tea.KeyPressMsg:
 		if quit := m.handleKey(msg); quit {
@@ -251,6 +255,16 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (quit bool) {
 		m.pendingG = true
 
 	// Layout
+	case "d":
+		m.compact = !m.compact
+		switch {
+		case m.compact:
+			m.flash("compact list")
+		case m.compactList(m.layout().listH):
+			m.flash("this window is too short for the roomy list")
+		default:
+			m.flash("roomy list")
+		}
 	case "u":
 		m.showSidebar = !m.showSidebar
 	case "f", "z":

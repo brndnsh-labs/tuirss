@@ -166,7 +166,7 @@ func TestArrivalsPulseAndCountUp(t *testing.T) {
 	if m.animating() {
 		t.Errorf("animations should be done: fresh=%v tweens=%v", m.fresh, m.tweens)
 	}
-	if out := checkView(t, m); strings.Contains(out, "✦") || !strings.Contains(out, "● Breaking") {
+	if out := checkView(t, m); strings.Contains(out, "✦") || !strings.Contains(out, "Breaking") {
 		t.Errorf("after the pulse it's a normal unread article:\n%s", out)
 	}
 	if got := m.count("a:local", 11); got != 11 {

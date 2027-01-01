@@ -33,9 +33,13 @@ func TestMutedTextIsReadable(t *testing.T) {
 		"white":       {"#000000", "#ffffff"},
 	} {
 		fg, bg := hex(t, c[0]), hex(t, c[1])
-		got := mute(fg, bg)
+		selection := blend(bg, fg, selectionBlend)
+		got := mute(fg, bg, selection)
 		if r := contrast(got, bg); r < mutedContrast {
 			t.Errorf("%s: muted contrast %.2f", name, r)
+		}
+		if r := contrast(got, selection); r < mutedContrast {
+			t.Errorf("%s: muted contrast %.2f on the selected row", name, r)
 		}
 		if contrast(got, bg) >= contrast(fg, bg) {
 			t.Errorf("%s: muted text doesn't stand back from normal text", name)
@@ -43,7 +47,7 @@ func TestMutedTextIsReadable(t *testing.T) {
 	}
 	// Nothing to give up when the theme's own text is barely readable.
 	fg, bg := color.RGBA{120, 120, 120, 255}, color.RGBA{90, 90, 90, 255}
-	if got := mute(fg, bg); got != fg {
+	if got := mute(fg, bg, bg); got != fg {
 		t.Errorf("low-contrast theme: muted = %v, want the foreground", got)
 	}
 }

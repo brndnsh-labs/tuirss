@@ -29,9 +29,14 @@ const (
 	themeInterval = 2 * time.Second
 	mutedBlend    = 0.45 // at most this far from the foreground to the background
 	mutedContrast = 4.5  // WCAG AA for body text
+
+	selectionBlend = 0.1 // from the background to the foreground
 )
 
-type palette struct{ accent, muted color.Color }
+type palette struct {
+	accent, muted color.Color
+	selection     color.Color // nil until the terminal's background is known
+}
 
 func ansiPalette() palette { return palette{accent: cBlue, muted: cFaint} }
 
@@ -68,7 +73,8 @@ func (m *Model) themeReply(msg tea.Msg) bool {
 			break
 		}
 		fg, bg := toRGB(m.theme.fg), toRGB(e.Color)
-		pal := palette{accent: cBlue, muted: mute(fg, bg)}
+		selection := blend(bg, fg, selectionBlend)
+		pal := palette{accent: cBlue, muted: mute(fg, bg, selection), selection: selection}
 		if c, ok := omarchyAccent(m.theme.omarchy, bg); ok {
 			pal.accent = c
 		}
@@ -136,10 +142,11 @@ func toRGB(c color.Color) color.RGBA {
 	return color.RGBA{uint8(r >> 8), uint8(g >> 8), uint8(b >> 8), 255}
 }
 
-// mute blends fg toward bg as far as it can while staying readable.
-func mute(fg, bg color.RGBA) color.RGBA {
+// mute blends fg toward bg as far as it can while staying readable, also on
+// the selection's background.
+func mute(fg, bg, selection color.RGBA) color.RGBA {
 	for t := mutedBlend; t > 0; t -= 0.01 {
-		if c := blend(fg, bg, t); contrast(c, bg) >= mutedContrast {
+		if c := blend(fg, bg, t); min(contrast(c, bg), contrast(c, selection)) >= mutedContrast {
 			return c
 		}
 	}

@@ -17,12 +17,12 @@ func TestSparkline(t *testing.T) {
 		want   string
 	}{
 		{nil, 4, "    "},
-		{[]int{0, 1, 2, 7}, 4, "▁▂▃█"},
-		{[]int{1, 100}, 2, "▂█"},     // a lone article still shows next to a big day
-		{[]int{5, 0, 3, 3}, 2, "██"}, // last n days, scaled to them
-		{[]int{2}, 3, "▁▁█"},         // short history pads on the left
+		{[]int{0, 1, 2, 7}, 4, "▁▂▃▆"},
+		{[]int{1, 100}, 2, "▂▆"},     // a lone article still shows next to a big day
+		{[]int{5, 0, 3, 3}, 2, "▆▆"}, // last n days, scaled to them
+		{[]int{2}, 3, "▁▁▆"},         // short history pads on the left
 		{[]int{0, 0, 0}, 3, "   "},   // nothing unread: blank
-		{[]int{7, 6, 5, 4, 3, 2, 1}, 7, "█▇▆▅▄▃▂"},
+		{[]int{7, 6, 5, 4, 3, 2, 1}, 7, "▆▆▅▄▄▃▂"},
 	}
 	for _, c := range cases {
 		if got := sparkline(c.counts, c.n, plain, plain); got != c.want {

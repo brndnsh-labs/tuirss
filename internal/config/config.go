@@ -34,6 +34,8 @@ type Config struct {
 	RefreshInterval Duration `toml:"refresh_interval"`
 	// Animations turns on smooth scrolling and new-article highlights.
 	Animations bool `toml:"animations"`
+	// CompactList shows one line per article.
+	CompactList bool `toml:"compact_list"`
 	// Notifications announces new articles on the desktop while another
 	// window has the focus.
 	Notifications bool       `toml:"notifications"`
@@ -138,6 +140,10 @@ refresh_interval = "30m"
 
 # Smooth scrolling and a brief highlight for newly arrived articles.
 animations = true
+
+# Fit more headlines on screen, with one line each. Press d to switch while
+# reading.
+compact_list = false
 
 # Desktop notifications for articles that arrive while tuirss is open but you're
 # in another window. Needs a terminal that supports them (foot, Ghostty, kitty,
