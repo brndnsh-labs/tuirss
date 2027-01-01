@@ -50,6 +50,7 @@ func cmdTUI(ctx context.Context, a *app, args []string) error {
 		NoImages:        os.Getenv("TUIRSS_IMAGES") == "0",
 		NoAnimations:    !a.cfg.Animations,
 		Notify:          a.cfg.Notifications,
+		Compact:         a.cfg.CompactList,
 		Connector:       connector{cfgPath: a.cfgPath, store: a.store},
 	}
 	if a.cfg.Local.Enabled {

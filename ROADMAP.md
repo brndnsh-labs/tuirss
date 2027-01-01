@@ -29,6 +29,8 @@
 - [x] Friendlier network error messages
 - [x] Welcome screen, and connecting FreshRSS (`c`) or importing OPML (`i`) in the TUI
 - [x] Desktop notifications for new articles (`notifications = true`)
+- [x] Easier skimming: bold headlines on up to two lines, a compact list (`d`),
+      and the list above the article in half-width windows
 - Manage FreshRSS subscriptions from inside the TUI
 - Rename, edit and remove accounts from inside the TUI
 - `:` command palette (`:subscribe`, `:import`, `:unsubscribe`, …)

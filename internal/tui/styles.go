@@ -1,7 +1,11 @@
 package tui
 
 import (
+	"image/color"
+	"strings"
+
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/brndnsh-labs/tuirss/internal/render"
 )
@@ -25,12 +29,14 @@ type styles struct {
 	sep                                lipgloss.Style
 	sideHead, sideItem, sideEmpty      lipgloss.Style
 	sideSel, sideCount, sideErr        lipgloss.Style
-	sparkBar, sparkBase                lipgloss.Style
+	sparkBar, sparkQuiet, sparkBase    lipgloss.Style
+	selection                          color.Color // behind the selected row, if known
 	acct, acctActive, acctMark         lipgloss.Style
 	bar, dot, star, fresh, freshTitle  lipgloss.Style
 	titleUnread, titleRead, titleCur   lipgloss.Style
 	meta, day                          lipgloss.Style
-	rTitle, rMeta, rLink, rRule        lipgloss.Style
+	rTitle                             lipgloss.Style
+	rMeta, rLink, rRule                lipgloss.Style
 	status, key, ok, errMsg, spinner   lipgloss.Style
 	box, boxTitle, boxKey, boxSel      lipgloss.Style
 	muted, splash, splashLogo          lipgloss.Style
@@ -46,14 +52,16 @@ func newStyles(p palette) styles {
 		headerRight: n().Foreground(p.muted),
 		sep:         n().Foreground(cFaint),
 
-		sideHead:  n().Foreground(p.muted).Bold(true),
-		sideItem:  n(),
-		sideEmpty: n().Foreground(p.muted),
-		sideSel:   n().Foreground(p.accent).Bold(true),
-		sideCount: n().Foreground(p.muted),
-		sideErr:   n().Foreground(cErr),
-		sparkBar:  n().Foreground(p.accent),
-		sparkBase: n().Foreground(cFaint),
+		sideHead:   n().Foreground(p.muted).Bold(true),
+		sideItem:   n(),
+		sideEmpty:  n().Foreground(p.muted),
+		sideSel:    n().Foreground(p.accent).Bold(true),
+		sideCount:  n().Foreground(p.muted),
+		sideErr:    n().Foreground(cErr),
+		sparkBar:   n().Foreground(p.accent),
+		sparkQuiet: n().Foreground(p.muted),
+		sparkBase:  n().Foreground(cFaint),
+		selection:  p.selection,
 
 		acct:       n().Foreground(p.muted),
 		acctActive: n().Bold(true),
@@ -64,9 +72,9 @@ func newStyles(p palette) styles {
 		star:        n().Foreground(cStar),
 		fresh:       n().Foreground(cStar).Bold(true),
 		freshTitle:  n().Foreground(p.accent).Bold(true),
-		titleUnread: n(),
+		titleUnread: n().Bold(true),
 		titleRead:   n().Foreground(p.muted),
-		titleCur:    n().Bold(true),
+		titleCur:    n().Bold(true).Foreground(p.accent),
 		meta:        n().Foreground(p.muted),
 		day:         n().Foreground(cAlt).Bold(true),
 
@@ -101,4 +109,14 @@ func newStyles(p palette) styles {
 			Bullet:    n().Foreground(p.accent),
 		},
 	}
+}
+
+// tint puts the selection color behind a styled row. Each style in the row ends
+// with a reset, so the background is set again after every one.
+func (s styles) tint(row string) string {
+	if s.selection == nil {
+		return row
+	}
+	bg := ansi.NewStyle().BackgroundColor(s.selection).String()
+	return bg + strings.ReplaceAll(row, ansi.ResetStyle, ansi.ResetStyle+bg) + ansi.ResetStyle
 }

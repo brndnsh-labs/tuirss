@@ -37,7 +37,7 @@ func TestWrapping(t *testing.T) {
 
 func TestLinksAreNumberedAndResolved(t *testing.T) {
 	out, links := plain(t, `<p>See <a href="/a">this</a>, <a href="https://x.example/">that</a> and <a href="/a">this again</a>. <a href="#top">anchor</a></p>`, 80)
-	if !strings.Contains(out, "this[1]") || !strings.Contains(out, "that[2]") || !strings.Contains(out, "this again[1]") {
+	if !strings.Contains(out, "this¹") || !strings.Contains(out, "that²") || !strings.Contains(out, "this again¹") {
 		t.Errorf("got %q", out)
 	}
 	if len(links) != 2 || links[0] != "https://blog.example/a" {
@@ -53,7 +53,7 @@ func TestListsQuotesCode(t *testing.T) {
 		<blockquote><p>quoted words</p></blockquote><pre>func main() {
 	x := 1
 }</pre><p>after</p>`, 60)
-	for _, want := range []string{"• one\n• two\n  1. nested\n", "┃ quoted words", "func main() {\n    x := 1\n}", "\nafter\n"} {
+	for _, want := range []string{"• one\n• two\n  1. nested\n", "┃ quoted words", "  func main() {\n      x := 1\n  }", "\nafter\n"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in:\n%s", want, out)
 		}
@@ -116,7 +116,7 @@ func TestImagePlacements(t *testing.T) {
 	if strings.Contains(out, "pixel") || !strings.Contains(out, "▣ Soon") {
 		t.Errorf("hidden/placeholder images wrong:\n%s", out)
 	}
-	if !strings.Contains(out, "[1]") {
+	if !strings.Contains(out, "¹") {
 		t.Errorf("the link around the image should still be numbered:\n%s", out)
 	}
 }

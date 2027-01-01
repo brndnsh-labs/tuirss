@@ -21,8 +21,9 @@ const (
 
 // sparkLevels are the nonzero bar heights. A day with no unread articles
 // draws as a muted baseline (▁), so the smallest real bar starts one step up
-// and an empty day never looks like a quiet one.
-var sparkLevels = []rune("▂▃▄▅▆▇█")
+// and an empty day never looks like a quiet one. The tallest leaves a gap to
+// the row above, or bars in neighboring rows would run together.
+var sparkLevels = []rune("▂▃▄▅▆")
 
 const sparkBase = "▁"
 

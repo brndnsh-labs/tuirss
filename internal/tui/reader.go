@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/brndnsh-labs/tuirss/internal/htmltext"
 	"github.com/brndnsh-labs/tuirss/internal/render"
@@ -13,9 +14,16 @@ import (
 )
 
 const (
-	readerPad  = 2
-	maxMeasure = 88 // comfortable line length for reading
+	readerPad  = 2  // at least this much space beside the text
+	maxMeasure = 80 // comfortable line length for reading
 )
+
+// column is the article's place in a pane w wide: centered, with its line
+// length kept comfortable.
+func column(w int) (pad, measure int) {
+	measure = min(max(w-2*readerPad, 20), maxMeasure)
+	return max((w-measure)/2, readerPad), measure
+}
 
 // ensureReader re-renders the open article when it or the pane width changes.
 func (m *Model) ensureReader() {
@@ -24,7 +32,7 @@ func (m *Model) ensureReader() {
 		return
 	}
 	m.reader.SetWidth(l.readerW)
-	m.reader.SetHeight(l.bodyH)
+	m.reader.SetHeight(l.readerH)
 	key := fmt.Sprintf("%d:%d:%v:%v:%v:%d:%s", m.open.ID, l.readerW, m.open.Starred,
 		m.wantFull(*m.open), m.fetching[m.open.ID], len(m.open.FullContent), m.open.FullError)
 	if key == m.readerKey && !m.readerStale {
@@ -33,7 +41,7 @@ func (m *Model) ensureReader() {
 	sameItem := strings.HasPrefix(m.readerKey, fmt.Sprintf("%d:", m.open.ID))
 	m.stopScroll() // the content is changing under it
 	y := m.reader.YOffset()
-	content, links := m.article(*m.open, l.readerW, l.bodyH)
+	content, links := m.article(*m.open, l.readerW, l.readerH)
 	m.reader.SetContent(content)
 	m.links = links
 	m.readerKey, m.readerStale = key, false
@@ -45,17 +53,9 @@ func (m *Model) ensureReader() {
 }
 
 func (m *Model) article(it store.Item, w, bodyH int) (string, []string) {
-	measure := min(max(w-2*readerPad, 20), maxMeasure)
+	left, measure := column(w)
 	m.gfx.place = m.gfx.place[:0]
 	var b strings.Builder
-
-	title := strings.Join(strings.Fields(it.Title), " ")
-	if title == "" {
-		title = "(untitled)"
-	}
-	b.WriteString("\n")
-	b.WriteString(m.st.rTitle.Width(measure).Render(title))
-	b.WriteString("\n\n")
 
 	body := it.Content
 	if !hasContent(body) {
@@ -79,30 +79,19 @@ func (m *Model) article(it store.Item, w, bodyH int) (string, []string) {
 			m.st.muted.Render(" full article · ") + m.st.key.Render("E") + m.st.muted.Render(" always for this feed")
 	}
 	meta := []string{it.FeedTitle}
-	if it.Author != "" {
+	if it.Author != "" && !strings.Contains(strings.ToLower(it.FeedTitle), strings.ToLower(it.Author)) {
 		meta = append(meta, it.Author)
 	}
 	if !it.PublishedAt.IsZero() {
-		meta = append(meta, it.PublishedAt.Local().Format("Mon Jan 2, 2006 · 3:04 PM"))
+		meta = append(meta, dayLabel(it.PublishedAt, m.now())+", "+it.PublishedAt.Local().Format("3:04 PM"))
 	}
 	meta = append(meta, fmt.Sprintf("%d min read", render.ReadingMinutes(htmltext.PlainText(body))))
-	metaLine := m.st.rMeta.Width(measure).Render(strings.Join(meta, " · "))
-	if it.Starred {
-		metaLine = m.st.star.Render("★ ") + metaLine
-	}
-	b.WriteString(metaLine)
-	b.WriteString("\n")
-	if it.URL != "" {
-		b.WriteString(m.st.rLink.Hyperlink(it.URL).Render(shortURL(it.URL, measure)))
-		b.WriteString("\n")
-	}
-	b.WriteString(m.st.rRule.Render(strings.Repeat("─", measure)))
-	b.WriteString("\n")
+	b.WriteString(m.articleHead(it, strings.Join(meta, " · "), w))
+	headRows := strings.Count(b.String(), "\n")
 	if banner != "" {
 		b.WriteString(lipgloss.Wrap(banner, measure, " "))
-		b.WriteString("\n")
+		b.WriteString("\n\n")
 	}
-	b.WriteString("\n")
 
 	var links []string
 	if !hasContent(body) {
@@ -122,21 +111,53 @@ func (m *Model) article(it store.Item, w, bodyH int) (string, []string) {
 		b.WriteString(m.st.render.Heading.Render("Links"))
 		b.WriteString("\n")
 		for i, l := range links {
-			num := m.st.render.LinkRef.Render(fmt.Sprintf("[%d] ", i+1))
+			num := m.st.render.LinkRef.Render(fmt.Sprintf("%*d  ", len(fmt.Sprint(len(links))), i+1))
 			b.WriteString(num + m.st.rLink.Hyperlink(l).Render(shortURL(l, measure-lipgloss.Width(num))))
 			b.WriteString("\n")
 		}
 	}
 	b.WriteString("\n")
 
-	pad := strings.Repeat(" ", readerPad)
+	// The head spans the pane; everything after it is indented to the column.
+	pad := strings.Repeat(" ", left)
 	lines := strings.Split(b.String(), "\n")
-	for i, l := range lines {
-		if l != "" {
-			lines[i] = pad + l
+	for i := headRows; i < len(lines); i++ {
+		if lines[i] != "" {
+			lines[i] = pad + lines[i]
 		}
 	}
 	return strings.Join(lines, "\n"), links
+}
+
+// articleHead is the headline and, like in the list, where it's from under it.
+// Terminals can't make text larger, so a shaded band across the pane sets it
+// apart, or a line where the shade isn't known.
+func (m *Model) articleHead(it store.Item, meta string, w int) string {
+	left, measure := column(w)
+	title := m.st.rTitle
+	if it.URL != "" {
+		title = title.Hyperlink(it.URL)
+	}
+	rows := []string{""}
+	for _, line := range strings.Split(ansi.Wrap(headline(it), measure, ""), "\n") {
+		rows = append(rows, title.Render(strings.TrimSpace(line)))
+	}
+	star := ""
+	if it.Starred {
+		star = m.st.star.Render("★ ")
+	}
+	for _, line := range strings.Split(ansi.Wrap(star+m.st.rMeta.Render(meta), measure, ""), "\n") {
+		rows = append(rows, line)
+	}
+	last := ""
+	if m.st.selection == nil {
+		last = m.st.rRule.Render(strings.Repeat("─", measure))
+	}
+	rows = append(rows, last)
+	for i, row := range rows {
+		rows[i] = m.st.tint(fit(strings.Repeat(" ", left)+row, w))
+	}
+	return strings.Join(rows, "\n") + "\n\n"
 }
 
 // hasContent reports whether HTML has anything to show: text or an image

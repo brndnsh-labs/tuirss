@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -16,24 +17,49 @@ import (
 )
 
 type layout struct {
-	sideW, listW, readerW, bodyH int
-	side, list, reader           bool
+	top, bodyH         int // the first row under the header, and how many there are
+	sideW, listW       int
+	listH              int
+	readerW, readerH   int
+	readerX, readerY   int
+	side, list, reader bool
+	stacked            bool // the list sits above the article, not beside it
 }
 
-// layout decides which panes fit. Wide: sidebar | list | reader. As the
-// terminal narrows the sidebar goes first, then the list gives way to the
-// open article.
+const (
+	threePanes  = 130 // columns needed for sidebar, list and article side by side
+	stackHeight = 36  // rows needed to put the list above the article
+	roomyHeight = 30  // rows needed to spend one on space under the header
+)
+
+// layout decides which panes fit. Wide windows show sidebar | list | article.
+// In narrower ones an open article takes over: tall windows (half a screen,
+// say) keep a short list above it, so headlines and article both get the full
+// width; short ones show the article beside the list or on its own.
 func (m *Model) layout() layout {
 	w := m.width
-	l := layout{bodyH: max(m.height-2, 1)}
+	l := layout{top: 1}
+	if m.height >= roomyHeight {
+		l.top = 2
+	}
+	l.bodyH = max(m.height-l.top-1, 1)
+	l.listH, l.readerH, l.readerY = l.bodyH, l.bodyH, l.top
 	open := m.open != nil
 	if open && m.fullscreen {
 		l.reader, l.readerW = true, w
 		return l
 	}
-	l.list = !(open && w < 80)
-	l.reader = open || w >= 120
-	l.side = m.showSidebar && w >= 60 && !(open && w < 110)
+	if open && w < threePanes && m.height >= stackHeight {
+		l.list, l.reader, l.stacked = true, true, true
+		l.listW, l.readerW = w, w
+		l.listH = m.compactRows(clamp(l.bodyH/4, 7, 13))
+		l.readerH = l.bodyH - l.listH - 1 // and a line between them
+		l.readerY = l.top + l.listH + 1
+		return l
+	}
+	l.list = !open || w >= 110
+	l.reader = open || w >= threePanes
+	l.side = m.showSidebar && w >= 60 && !(open && w < threePanes)
 
 	panes := 0
 	for _, on := range []bool{l.side, l.list, l.reader} {
@@ -44,12 +70,14 @@ func (m *Model) layout() layout {
 	avail := w - (panes - 1) // one column per separator
 	if l.side {
 		l.sideW = clamp(w/5, 24, 34)
+		l.readerX += l.sideW + 1
 	}
 	rest := avail - l.sideW
 	switch {
 	case l.list && l.reader:
 		l.listW = clamp(rest*2/5, 32, 64)
 		l.readerW = rest - l.listW
+		l.readerX += l.listW + 1
 	case l.list:
 		l.listW = rest
 	default:
@@ -77,22 +105,28 @@ func (m *Model) View() tea.View {
 	l := m.layout()
 	var panes [][]string
 	if m.welcoming() {
-		l = layout{bodyH: l.bodyH}
+		l = layout{top: l.top, bodyH: l.bodyH}
 		panes = append(panes, m.viewWelcome(m.width, l.bodyH))
 	}
 	if l.side {
 		panes = append(panes, m.viewSidebar(l.sideW, l.bodyH))
 	}
-	if l.list {
-		panes = append(panes, m.viewList(l.listW, l.bodyH))
-	}
-	if l.reader {
-		panes = append(panes, m.viewReader(l.readerW, l.bodyH))
+	if l.stacked {
+		rows := m.viewList(l.listW, l.listH)
+		rows = append(rows, m.st.sep.Render(strings.Repeat("─", l.listW)))
+		panes = append(panes, append(rows, m.viewReader(l.readerW, l.readerH)...))
+	} else {
+		if l.list {
+			panes = append(panes, m.viewList(l.listW, l.listH))
+		}
+		if l.reader {
+			panes = append(panes, m.viewReader(l.readerW, l.readerH))
+		}
 	}
 	sep := m.st.sep.Render("│")
 	var b strings.Builder
 	b.WriteString(m.viewHeader(m.width))
-	b.WriteByte('\n')
+	b.WriteString(strings.Repeat("\n", l.top))
 	for row := 0; row < l.bodyH; row++ {
 		for i, p := range panes {
 			if i > 0 {
@@ -265,7 +299,11 @@ func (m *Model) hints(pairs [][2]string) string {
 
 func (m *Model) viewSidebar(w, h int) []string {
 	var top []string
-	for i, a := range m.accounts {
+	accounts := m.accounts
+	if len(accounts) == 1 && m.acctErr[accounts[0].ID] == "" {
+		accounts = nil // the header names it already
+	}
+	for i, a := range accounts {
 		mark, name := m.st.acct.Render("◇"), m.st.acct.Render(a.Name)
 		if i == m.acct {
 			mark, name = m.st.acctMark.Render("◆"), m.st.acctActive.Render(a.Name)
@@ -282,7 +320,9 @@ func (m *Model) viewSidebar(w, h int) []string {
 	if len(m.accounts) == 0 {
 		top = append(top, m.st.sideEmpty.Render(" no accounts configured"))
 	}
-	top = append(top, m.st.sep.Render(strings.Repeat("─", w)))
+	if len(top) > 0 {
+		top = append(top, m.st.sep.Render(strings.Repeat("─", w)))
+	}
 
 	rows := h - len(top)
 	if rows <= 0 {
@@ -359,11 +399,19 @@ func (m *Model) sideRow(e sideEntry, selected bool, w, countW int, spark bool) s
 	if spark {
 		line := strings.Repeat(" ", sideSparkDays)
 		if e.kind != sideStarred {
-			line = sparkline(e.spark, sideSparkDays, m.st.sparkBar, m.st.sparkBase)
+			bars := m.st.sparkQuiet
+			if selected {
+				bars = m.st.sparkBar
+			}
+			line = sparkline(e.spark, sideSparkDays, bars, m.st.sparkBase)
 		}
 		right = line + " " + right
 	}
-	return fit(left, w-ansi.StringWidth(right)-2) + " " + right + " "
+	row := fit(left, w-ansi.StringWidth(right)-2) + " " + right + " "
+	if selected {
+		row = m.st.tint(row)
+	}
+	return row
 }
 
 // --- item list -------------------------------------------------------------
@@ -409,38 +457,89 @@ func (m *Model) viewList(w, h int) []string {
 	}
 
 	now := m.now()
-	multiFeed := m.view.kind != sideFeed || m.query != ""
-	var lines []string
-	starts := make([]int, len(m.items))
-	lastDay := ""
-	for i, it := range m.items {
-		if d := dayLabel(it.PublishedAt, now); d != lastDay {
-			if lastDay != "" {
-				lines = append(lines, "")
-			}
-			lines = append(lines, " "+m.st.day.Render(strings.ToUpper(d)))
-			lastDay = d
+	compact := m.compactList(h)
+	r := itemRenderer{m: m, w: w, now: now, compact: compact}
+	r.multiFeed = m.view.kind != sideFeed || m.query != ""
+	r.dots = !m.unreadOnly || m.query != "" || m.view.kind == sideStarred
+	if compact {
+		for _, it := range m.items {
+			r.agoW = max(r.agoW, ansi.StringWidth(format.Ago(it.PublishedAt, now)))
 		}
-		starts[i] = len(lines)
-		lines = append(lines, m.itemRows(it, i == m.cursor, multiFeed, w, now)...)
 	}
 
-	// Scroll so the cursor item (and its day header, when it starts a group) shows.
-	start := starts[m.cursor]
-	top := start
-	if top > 0 && strings.TrimSpace(ansi.Strip(lines[top-1])) != "" && (m.cursor == 0 || starts[m.cursor-1]+2 != start) {
-		top--
+	// Lay the whole list out, but only render the rows that show.
+	type entry struct {
+		y, item int // item is -1 for a day's heading
+		day     string
 	}
-	if top < m.listOffset {
-		m.listOffset = top
+	var entries []entry
+	y, lastDay := 0, ""
+	var top, bottom int // the cursor's rows, with the heading above it
+	for i, it := range m.items {
+		start := y
+		if d := dayLabel(it.PublishedAt, now); d != lastDay {
+			entries = append(entries, entry{y: y, item: -1, day: d})
+			lastDay = d
+			y++
+		}
+		entries = append(entries, entry{y: y, item: i})
+		y += r.height(it)
+		if i == m.cursor {
+			top, bottom = start, y
+		}
 	}
-	if start+2 > m.listOffset+h {
-		m.listOffset = start + 2 - h
+
+	// Keep a few rows in sight around the cursor, to see what's coming.
+	margin := min(4, h/4)
+	if bottom+margin > m.listOffset+h {
+		m.listOffset = bottom + margin - h
 	}
-	m.listOffset = clamp(m.listOffset, 0, max(len(lines)-h, 0))
-	end := min(m.listOffset+h, len(lines))
-	return block(strings.Join(lines[m.listOffset:end], "\n"), w, h)
+	if top-margin < m.listOffset {
+		m.listOffset = top - margin
+	}
+	m.listOffset = clamp(m.listOffset, 0, max(y-h, 0))
+
+	lines := make([]string, 0, h)
+	for i, e := range entries {
+		end := y
+		if i+1 < len(entries) {
+			end = entries[i+1].y
+		}
+		if end <= m.listOffset || e.y >= m.listOffset+h {
+			continue
+		}
+		rows := []string{" " + m.st.day.Render(strings.ToUpper(e.day))}
+		if e.item >= 0 {
+			rows = r.rows(m.items[e.item], e.item == m.cursor)
+		}
+		for j, row := range rows {
+			if at := e.y + j; at >= m.listOffset && at < m.listOffset+h {
+				lines = append(lines, row)
+			}
+		}
+	}
+	return block(strings.Join(lines, "\n"), w, h)
 }
+
+// compactRows is how many rows a compact list of every article needs, up to
+// limit.
+func (m *Model) compactRows(limit int) int {
+	now, rows, lastDay := m.now(), 0, ""
+	for _, it := range m.items {
+		if rows >= limit {
+			break
+		}
+		if d := dayLabel(it.PublishedAt, now); d != lastDay {
+			lastDay = d
+			rows++
+		}
+		rows++
+	}
+	return clamp(rows, 1, limit)
+}
+
+// compactList reports whether a list h rows tall shows one line per article.
+func (m *Model) compactList(h int) bool { return m.compact || h < 24 }
 
 func (m *Model) feedErr(id int64) string {
 	for _, f := range m.feeds {
@@ -451,54 +550,121 @@ func (m *Model) feedErr(id int64) string {
 	return ""
 }
 
-func (m *Model) itemRows(it store.Item, cur, multiFeed bool, w int, now time.Time) []string {
+// itemRenderer draws articles in the list. Normally that's the headline, on up
+// to two lines, then where it's from and how old it is, then a blank line. A
+// compact list has one line per article.
+type itemRenderer struct {
+	m         *Model
+	w         int
+	now       time.Time
+	compact   bool
+	multiFeed bool // name the feed
+	dots      bool // mark unread articles; pointless where all of them are
+	agoW      int  // compact: width of the age column
+}
+
+const (
+	itemGutter   = 3  // the cursor bar, the mark and a space
+	compactFeedW = 18 // compact: width of the feed column
+)
+
+func headline(it store.Item) string {
+	if title := strings.Join(strings.Fields(it.Title), " "); title != "" {
+		return title
+	}
+	return "(untitled)"
+}
+
+func (r itemRenderer) titleW() int { return max(r.w-itemGutter-1, 4) }
+
+func (r itemRenderer) height(it store.Item) int {
+	switch {
+	case r.compact:
+		return 1
+	case ansi.StringWidth(headline(it)) > r.titleW():
+		return 4
+	}
+	return 3
+}
+
+func (r itemRenderer) rows(it store.Item, cur bool) []string {
+	st := &r.m.st
 	bar := " "
 	if cur {
-		bar = m.st.bar.Render("▌")
+		bar = st.bar.Render("▌")
 	}
 	mark := " "
-	glyph, pulsing := m.pulse(it.ID)
+	glyph, pulsing := r.m.pulse(it.ID)
+	pulsing = pulsing && !it.Read
 	switch {
 	case it.Starred:
-		mark = m.st.star.Render("★")
-	case pulsing && !it.Read:
-		mark = m.st.fresh.Render(glyph)
-	case !it.Read:
-		mark = m.st.dot.Render("●")
+		mark = st.star.Render("★")
+	case pulsing:
+		mark = st.fresh.Render(glyph)
+	case !it.Read && r.dots:
+		mark = st.dot.Render("●")
 	}
-	title := strings.Join(strings.Fields(it.Title), " ")
-	if title == "" {
-		title = "(untitled)"
-	}
-	ts := format.Ago(it.PublishedAt, now)
-	tw := max(w-4-ansi.StringWidth(ts)-1, 4)
-	title = ansi.Truncate(title, tw, "…")
+	style := st.titleUnread
 	switch {
 	case cur:
-		title = m.st.titleCur.Render(title)
-	case pulsing && !it.Read:
-		title = m.st.freshTitle.Render(title)
+		style = st.titleCur
+	case pulsing:
+		style = st.freshTitle
 	case it.Read:
-		title = m.st.titleRead.Render(title)
-	default:
-		title = m.st.titleUnread.Render(title)
+		style = st.titleRead
 	}
-	line1 := spread(bar+mark+" "+title, m.st.meta.Render(ts)+" ", w)
+	ago := format.Ago(it.PublishedAt, r.now)
 
-	var meta string
-	if multiFeed {
-		meta = it.FeedTitle
-		if it.Author != "" {
-			meta += " · " + it.Author
+	if r.compact {
+		right := st.meta.Render(strings.Repeat(" ", max(r.agoW-ansi.StringWidth(ago), 0)) + ago)
+		if r.multiFeed && r.w >= 70 {
+			right = st.meta.Render(fit(it.FeedTitle, compactFeedW)) + "  " + right
 		}
-	} else {
-		meta = m.excerpt(it)
-		if meta == "" {
-			meta = it.Author
+		title := style.Render(ansi.Truncate(headline(it), max(r.w-itemGutter-ansi.StringWidth(right)-3, 4), "…"))
+		return []string{r.finish(spread(bar+mark+" "+title, right+" ", r.w), cur)}
+	}
+
+	var rows []string
+	for i, line := range clampLines(headline(it), r.titleW(), 2) {
+		if i > 0 {
+			mark = " "
+		}
+		rows = append(rows, r.finish(bar+mark+" "+style.Render(line), cur))
+	}
+	meta := it.FeedTitle + " · " + ago
+	if !r.multiFeed {
+		meta = ago
+		if about := cmp.Or(r.m.excerpt(it), it.Author); about != "" {
+			meta += " · " + about
 		}
 	}
-	line2 := bar + "  " + m.st.meta.Render(ansi.Truncate(meta, max(w-4, 1), "…"))
-	return []string{line1, line2}
+	meta = ansi.Truncate(meta, r.titleW(), "…")
+	return append(rows, r.finish(bar+"  "+st.meta.Render(meta), cur), "")
+}
+
+func (r itemRenderer) finish(row string, cur bool) string {
+	row = fit(row, r.w)
+	if cur {
+		row = r.m.st.tint(row)
+	}
+	return row
+}
+
+// clampLines wraps s to at most n lines of width w, with an ellipsis if there
+// was more.
+func clampLines(s string, w, n int) []string {
+	if ansi.StringWidth(s) <= w {
+		return []string{s}
+	}
+	lines := strings.Split(ansi.Wrap(s, w, ""), "\n")
+	for i := range lines {
+		lines[i] = strings.TrimSpace(lines[i])
+	}
+	if len(lines) > n {
+		lines[n-1] = ansi.Truncate(strings.Join(lines[n-1:], " "), w, "…")
+		lines = lines[:n]
+	}
+	return lines
 }
 
 func (m *Model) excerpt(it store.Item) string {

@@ -58,6 +58,12 @@ Google Reader style: `j`/`k` next/previous article, `space` page/next,
 `s` star, `m` toggle read, `v` open in browser, `J`/`K` next/previous feed,
 `g u` jump to a feed, `[`/`]` switch account, `/` search, `?` all keys.
 
+**Layout** follows the window. Wide ones show the sidebar, list and article
+side by side; in a tall half-screen tile, the list moves above the open
+article, so both get the full width. `d` switches to a compact list with one
+line per article (`compact_list = true` in the config makes that the default),
+`u` hides the sidebar, and `f` shows only the article.
+
 **Full articles:** for feeds that only send a teaser, `e` fetches the article
 from the web page and shows it in the reader (cached after the first fetch);
 `E` makes a feed always do this.

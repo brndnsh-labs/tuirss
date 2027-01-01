@@ -4,6 +4,7 @@ package render
 import (
 	"fmt"
 	"net/url"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -182,7 +183,7 @@ func (r *renderer) element(n *html.Node) bool {
 			r.text(linkLabel(href))
 		}
 		r.style = saved
-		r.inline.WriteString(r.st.LinkRef.Render(fmt.Sprintf("[%d]", r.link(href))))
+		r.inline.WriteString(r.st.LinkRef.Render(superscript(r.link(href))))
 		r.spaced = false
 	case atom.Img:
 		alt := strings.TrimSpace(attr(n, "alt"))
@@ -223,7 +224,7 @@ func (r *renderer) element(n *html.Node) bool {
 		r.block(func() {
 			r.inline.WriteString(r.st.Muted.Render(label))
 			if src != "" {
-				r.inline.WriteString(r.st.LinkRef.Render(fmt.Sprintf(" [%d]", r.link(src))))
+				r.inline.WriteString(r.st.LinkRef.Render(superscript(r.link(src))))
 			}
 		})
 	case atom.Hr:
@@ -233,9 +234,12 @@ func (r *renderer) element(n *html.Node) bool {
 		r.gap = true
 	case atom.Pre:
 		r.block(func() {
+			r.prefixes = append(r.prefixes, &prefix{first: "  ", rest: "  "})
 			r.pre++
 			r.children(n)
+			r.flush()
 			r.pre--
+			r.prefixes = r.prefixes[:len(r.prefixes)-1]
 		})
 	case atom.Blockquote:
 		r.flush()
@@ -392,7 +396,7 @@ func (r *renderer) flush() {
 	if r.pre == 0 {
 		text = strings.Trim(text, " \n")
 	} else {
-		text = strings.Trim(text, "\n")
+		text = trimBlankLines(text)
 	}
 	if strings.TrimSpace(ansi.Strip(text)) == "" {
 		return
@@ -482,4 +486,28 @@ func linkLabel(href string) string {
 // ReadingMinutes estimates reading time at ~230 words per minute (minimum 1).
 func ReadingMinutes(plain string) int {
 	return max(1, (len(strings.Fields(plain))+115)/230)
+}
+
+// superscript is a link's number: small, so it doesn't interrupt the sentence.
+func superscript(n int) string {
+	digits := []rune("⁰¹²³⁴⁵⁶⁷⁸⁹")
+	var b strings.Builder
+	for _, d := range strconv.Itoa(n) {
+		b.WriteRune(digits[d-'0'])
+	}
+	return b.String()
+}
+
+// trimBlankLines drops the empty lines around preformatted text. Its newlines
+// may be inside styling.
+func trimBlankLines(s string) string {
+	lines := strings.Split(s, "\n")
+	blank := func(l string) bool { return strings.TrimSpace(ansi.Strip(l)) == "" }
+	for len(lines) > 0 && blank(lines[0]) {
+		lines = lines[1:]
+	}
+	for len(lines) > 0 && blank(lines[len(lines)-1]) {
+		lines = lines[:len(lines)-1]
+	}
+	return strings.Join(lines, "\n")
 }

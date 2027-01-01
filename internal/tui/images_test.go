@@ -66,17 +66,18 @@ func TestImagePlacementAndScroll(t *testing.T) {
 	}
 	l := m.layout()
 	left := l.sideW + 1 + l.listW + 1
+	pad, _ := column(l.readerW)
 	imgs := m.View().Images
-	if len(imgs) != 1 || imgs[0].X != left+readerPad || imgs[0].Y != 1+p.line || imgs[0].Width != 40 || imgs[0].Height != 15 {
+	if len(imgs) != 1 || imgs[0].X != left+pad || imgs[0].Y != l.top+p.line || imgs[0].Width != 40 || imgs[0].Height != 15 {
 		t.Fatalf("images = %+v", imgs)
 	}
-	if want := image.Rect(left, 1, left+l.readerW, 1+l.bodyH); *imgs[0].Clip != want {
+	if want := image.Rect(left, l.top, left+l.readerW, l.top+l.bodyH); *imgs[0].Clip != want {
 		t.Errorf("clip = %v, want the reader pane %v", *imgs[0].Clip, want)
 	}
 
 	// Scrolled so the image starts above the pane: the clip cuts it off.
 	m.reader.SetYOffset(p.line + 5)
-	if imgs = m.View().Images; len(imgs) != 1 || imgs[0].Y != -4 {
+	if imgs = m.View().Images; len(imgs) != 1 || imgs[0].Y != l.top-5 {
 		t.Errorf("scrolled: %+v", imgs)
 	}
 	m.reader.SetYOffset(p.line + p.rows)
