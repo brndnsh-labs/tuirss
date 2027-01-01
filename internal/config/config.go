@@ -34,6 +34,9 @@ type Config struct {
 	RefreshInterval Duration `toml:"refresh_interval"`
 	// Animations turns on smooth scrolling and new-article highlights.
 	Animations bool `toml:"animations"`
+	// KeepReadDays is how long articles are kept after they're read, unless
+	// they're starred. 0 keeps them forever.
+	KeepReadDays int `toml:"keep_read_days"`
 	// CompactList shows one line per article.
 	CompactList bool `toml:"compact_list"`
 	// Notifications announces new articles on the desktop while another
@@ -63,6 +66,7 @@ type FreshRSS struct {
 func Default() Config {
 	return Config{
 		RefreshInterval: Duration{30 * time.Minute},
+		KeepReadDays:    180,
 		Animations:      true,
 		Local: Local{
 			Enabled:     true,
@@ -96,10 +100,18 @@ func Load(path string) (Config, error) {
 	return cfg, nil
 }
 
+// KeepRead is KeepReadDays as a duration.
+func (c Config) KeepRead() time.Duration {
+	return time.Duration(c.KeepReadDays) * 24 * time.Hour
+}
+
 func (c Config) Validate() error {
 	var errs []error
 	if c.RefreshInterval.Duration < time.Minute {
 		errs = append(errs, errors.New("refresh_interval must be at least 1m"))
+	}
+	if c.KeepReadDays < 0 {
+		errs = append(errs, errors.New("keep_read_days can't be negative (0 keeps articles forever)"))
 	}
 	if c.Local.Concurrency < 1 || c.Local.Concurrency > 64 {
 		errs = append(errs, errors.New("local.concurrency must be between 1 and 64"))
@@ -137,6 +149,10 @@ const Example = `# tuirss configuration
 
 # How often to refresh feeds while tuirss is running.
 refresh_interval = "30m"
+
+# Delete articles this many days after you read them. Unread and starred ones
+# are always kept. 0 keeps everything.
+keep_read_days = 180
 
 # Smooth scrolling and a brief highlight for newly arrived articles.
 animations = true

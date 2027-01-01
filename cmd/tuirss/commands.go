@@ -51,6 +51,7 @@ func cmdTUI(ctx context.Context, a *app, args []string) error {
 		NoAnimations:    !a.cfg.Animations,
 		Notify:          a.cfg.Notifications,
 		Compact:         a.cfg.CompactList,
+		KeepRead:        a.cfg.KeepRead(),
 		Connector:       connector{cfgPath: a.cfgPath, store: a.store},
 	}
 	if a.cfg.Local.Enabled {
@@ -257,6 +258,11 @@ func cmdRefresh(ctx context.Context, a *app, args []string) error {
 		}
 		for _, f := range res.Failed {
 			fmt.Fprintf(a.out, "  ✗ %s: %v\n", f.Title, f.Err)
+		}
+	}
+	if keep := a.cfg.KeepRead(); keep > 0 {
+		if _, err := a.store.Cleanup(ctx, time.Now().Add(-keep)); err != nil {
+			return fmt.Errorf("cleaning up old articles: %w", err)
 		}
 	}
 	if failed {

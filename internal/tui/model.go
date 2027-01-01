@@ -30,6 +30,9 @@ type Options struct {
 	Notify          bool       // desktop notifications for articles that arrive while you're elsewhere
 	Compact         bool       // one line per article in the list
 	NoAnimations    bool       // no smooth scrolling or arrival highlights
+	// KeepRead is how long articles are kept after they're read, unless
+	// they're starred. Zero keeps them forever.
+	KeepRead time.Duration
 }
 
 // Extractor fetches an article's page and returns its main content as HTML.
@@ -91,6 +94,7 @@ type Model struct {
 	store    *store.Store
 	backends []backend.Backend
 	refresh  time.Duration
+	keepRead time.Duration
 	st       styles
 	theme    themeState
 	now      func() time.Time
@@ -116,6 +120,9 @@ type Model struct {
 	unreadOnly bool
 
 	items      []store.Item
+	pageSize   int            // how many items to load at a time
+	more       bool           // there are more items past tail
+	tail       store.Position // of the last item loaded
 	cursor     int
 	listOffset int
 	compact    bool // one line per article
@@ -199,6 +206,8 @@ func New(ctx context.Context, opts Options) *Model {
 		store:        opts.Store,
 		backends:     opts.Backends,
 		refresh:      refresh,
+		keepRead:     opts.KeepRead,
+		pageSize:     1000,
 		st:           newStyles(ansiPalette()),
 		theme:        themeState{omarchy: paths.OmarchyColors(), pal: ansiPalette()},
 		now:          time.Now,
@@ -410,7 +419,7 @@ func (m *Model) selectSide(i int) {
 // --- items -----------------------------------------------------------------
 
 func (m *Model) itemQuery() store.ItemQuery {
-	q := store.ItemQuery{AccountID: m.account().ID, Limit: 1000}
+	q := store.ItemQuery{AccountID: m.account().ID, Limit: m.pageSize}
 	if m.query != "" {
 		q.Search = m.query
 		return q
@@ -429,13 +438,21 @@ func (m *Model) itemQuery() store.ItemQuery {
 }
 
 // loadItems re-queries the list. With preserve, items read since the last
-// load stay visible (so the list doesn't shift under you) and the cursor
-// stays on the same item.
+// load stay visible (so the list doesn't shift under you), the cursor stays on
+// the same item, and the list goes on as far down as it did.
 func (m *Model) loadItems(keepID int64, preserve bool) {
 	q := m.itemQuery()
+	more := false
 	if preserve {
 		if keepID == 0 && m.cursor < len(m.items) {
 			keepID = m.items[m.cursor].ID
+		}
+		if m.more {
+			tail := m.tail
+			q.Through, more = &tail, true
+		}
+		if len(m.items) >= m.pageSize {
+			q.Limit = len(m.items) + m.pageSize
 		}
 		if q.UnreadOnly {
 			for _, it := range m.items {
@@ -450,6 +467,18 @@ func (m *Model) loadItems(keepID int64, preserve bool) {
 		m.fail(err)
 		return
 	}
+	m.more = more || len(items) == q.Limit
+	if len(items) > 0 {
+		m.tail = items[len(items)-1].Position()
+	}
+	if !preserve {
+		m.cursor, m.listOffset = 0, 0
+	}
+	m.setItems(items, keepID)
+}
+
+// setItems shows items, with the cursor on the open article or else on keepID.
+func (m *Model) setItems(items []store.Item, keepID int64) {
 	if m.open != nil {
 		items = m.keepOpen(items)
 	}
@@ -457,9 +486,6 @@ func (m *Model) loadItems(keepID int64, preserve bool) {
 		keepID = m.open.ID
 	}
 	m.items = items
-	if !preserve {
-		m.cursor, m.listOffset = 0, 0
-	}
 	if keepID != 0 {
 		for i, it := range items {
 			if it.ID == keepID {
@@ -468,6 +494,39 @@ func (m *Model) loadItems(keepID int64, preserve bool) {
 		}
 	}
 	m.cursor = clamp(m.cursor, 0, max(len(items)-1, 0))
+}
+
+// loadMore adds the next items to the end of the list once the cursor gets
+// close to it.
+func (m *Model) loadMore() {
+	if near := min(100, m.pageSize/2); !m.more || m.cursor < len(m.items)-near {
+		return
+	}
+	q := m.itemQuery()
+	tail := m.tail
+	q.Before = &tail
+	page, err := m.store.Items(m.ctx, q)
+	if err != nil {
+		m.more = false
+		m.fail(err)
+		return
+	}
+	m.more = len(page) == q.Limit
+	if len(page) == 0 {
+		return
+	}
+	m.tail = page[len(page)-1].Position()
+	var keepID int64
+	if it := m.current(); it != nil {
+		keepID = it.ID
+	}
+	items := m.items
+	// keepOpen may have put the open article past the tail. It'll be put where
+	// it belongs again.
+	if n := len(items); n > 0 && items[n-1].Position().After(tail) {
+		items = items[:n-1]
+	}
+	m.setItems(append(items, page...), keepID)
 }
 
 // keepOpen puts the open article back in its place if a reload dropped it, as
@@ -510,6 +569,11 @@ func (m *Model) openAt(i int) {
 	m.readerKey = ""
 	m.scroll = scrollAnim{}
 	m.reader.GotoTop()
+	if it.Read {
+		if err := m.store.Opened(m.ctx, it.ID); err != nil {
+			m.fail(err)
+		}
+	}
 	m.setRead(i, true)
 	if m.wantFull(it) {
 		m.fetchFull(it, false)

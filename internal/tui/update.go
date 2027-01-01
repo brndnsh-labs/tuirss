@@ -99,10 +99,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, tea.Batch(cmds...)
 }
 
-// settle re-renders the reader if needed and keeps cursors in range.
+// settle re-renders the reader if needed, keeps cursors in range and loads
+// more of the list when it's running out.
 func (m *Model) settle() {
 	m.cursor = clamp(m.cursor, 0, max(len(m.items)-1, 0))
 	m.sideCursor = clamp(m.sideCursor, 0, max(len(m.side)-1, 0))
+	m.loadMore()
 	if m.open == nil {
 		m.fullscreen = false
 		m.gfx.place = m.gfx.place[:0]

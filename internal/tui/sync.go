@@ -46,7 +46,7 @@ func (m *Model) startSync() tea.Cmd {
 	m.syncMaxID, _ = m.store.MaxItemID(m.ctx)
 	ch := make(chan tea.Msg, 32)
 	m.syncCh = ch
-	backends, ctx := m.backends, m.ctx
+	backends, ctx, st, keepRead := m.backends, m.ctx, m.store, m.keepRead
 	go func() {
 		var total backend.SyncResult
 		errs := map[string]error{}
@@ -68,6 +68,13 @@ func (m *Model) startSync() tea.Cmd {
 				errs[id] = err
 			} else {
 				errs[id] = nil
+			}
+		}
+		if keepRead > 0 && ctx.Err() == nil {
+			if n, err := st.Cleanup(ctx, time.Now().Add(-keepRead)); err != nil {
+				slog.Error("cleaning up old articles", "err", err)
+			} else if n > 0 {
+				slog.Info("cleaned up old articles", "count", n)
 			}
 		}
 		ch <- syncDoneMsg{res: total, errs: errs}

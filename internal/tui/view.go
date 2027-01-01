@@ -227,13 +227,13 @@ func (m *Model) viewHeader(w int) string {
 	var right string
 	switch {
 	case m.query != "":
-		right = plural(len(m.items), "result")
+		right = m.countItems("result")
 	case m.view.kind == sideStarred:
-		right = fmt.Sprintf("%d starred", len(m.items))
+		right = fmt.Sprintf("%d starred", m.starred)
 	case m.unreadOnly:
 		right = fmt.Sprintf("%d unread", m.count("s:"+m.view.key(), m.view.unread))
 	default:
-		right = fmt.Sprintf("all · %d articles", len(m.items))
+		right = "all · " + m.countItems("article")
 	}
 	right = m.st.headerRight.Render(right + " ")
 	// The current view's unread sparkline, when there's room for it.
@@ -245,6 +245,15 @@ func (m *Model) viewHeader(w int) string {
 		}
 	}
 	return spread(left, right, w)
+}
+
+// countItems is how many items the list has, or "1000+" if they aren't all
+// loaded.
+func (m *Model) countItems(noun string) string {
+	if m.more {
+		return fmt.Sprintf("%d+ %ss", len(m.items), noun)
+	}
+	return plural(len(m.items), noun)
 }
 
 func (m *Model) viewStatus(w int) string {
