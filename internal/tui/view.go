@@ -90,6 +90,16 @@ func (m *Model) layout() layout {
 	return l
 }
 
+// openLayout is the layout with an article open, even while none is.
+func (m *Model) openLayout() layout {
+	if m.open == nil {
+		feeds := m.inFeeds
+		m.open, m.inFeeds = &store.Item{}, false
+		defer func() { m.open, m.inFeeds = nil, feeds }()
+	}
+	return m.layout()
+}
+
 func (m *Model) View() tea.View {
 	var v tea.View
 	v.AltScreen = true

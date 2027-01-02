@@ -39,6 +39,22 @@ User docs: README.md. Release process: RELEASING.md. Plans: ROADMAP.md.
 - **Inline images** are drawn by Bubble Tea (`View.Images`), which picks the
   terminal's protocol. `viewImages` in `internal/tui/images.go` places them for
   each frame. They sit on top of the text, so overlays must hide them.
+- **Bubble Tea encodes images while the UI waits**, so `internal/images`
+  hands it pictures that are already scaled to whole cells and, for Sixel,
+  reduced to its colors. Sixel pictures are cut into strips that are revealed
+  a few per frame. Hidden ones stay in the view with an empty clip: leaving
+  them out would throw away their encoding.
+- **Image sizes outlive their pixels.** `images.Cache` drops pictures when
+  it's over its limit but never their sizes, which the article is laid out
+  with. Only images near the viewport are loaded again (`settleImages`);
+  loading all that are missing would never end in an article with more than
+  fit.
+- **The likely next article is made ready** (`internal/tui/ahead.go`): the one
+  under the cursor once it rests there, or the one after the open one. Nothing
+  may be open then, so sizes come from `openLayout`, not `layout`.
+- **Rows mustn't look moved while Sixel pictures are shown**, or Bubble Tea has
+  the terminal scroll them and pieces of pictures stay behind. That's what the
+  no-break spaces in the article's margins are for (`settleMargins`).
 - **Theme colors** are ANSI palette indexes (`internal/tui/styles.go`), so
   tuirss follows the terminal's theme. Don't hard-code RGB colors. Secondary
   text and the accent are derived from what the terminal (or Omarchy's current
@@ -64,9 +80,9 @@ User docs: README.md. Release process: RELEASING.md. Plans: ROADMAP.md.
 ## Testing safely
 
 - **Never run dev builds against the maintainer's real data or FreshRSS
-  server.** Point `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and `XDG_STATE_HOME` at
-  a scratch directory. To test with realistic data, copy the database and use
-  a config whose `[[freshrss]]` url is unreachable (e.g.
+  server.** Point `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME` and
+  `XDG_CACHE_HOME` at a scratch directory. To test with realistic data, copy
+  the database and use a config whose `[[freshrss]]` url is unreachable (e.g.
   `https://freshrss.invalid`), so nothing can sync or push.
 - Tests must not use the network or the real keyring: use `httptest` servers
   and `keyring.MockInit()`.
@@ -77,8 +93,12 @@ User docs: README.md. Release process: RELEASING.md. Plans: ROADMAP.md.
   (`tmux -L tuirss-test new-session -d -x 150 -y 40 '…'`, then `send-keys`
   and `capture-pane -p`). Pause between keys: Escape followed quickly by a
   key arrives as alt+key.
-- tmux captures can't show sixel images. Image changes need the maintainer
-  to check them in foot; don't open terminal windows on their desktop.
+- tmux captures can't show sixel images, and terminal windows mustn't open on
+  the maintainer's desktop. To see images, run foot in an invisible sway
+  (`WLR_BACKENDS=headless WLR_RENDERER=pixman`, its own `XDG_RUNTIME_DIR`, and
+  `WAYLAND_DISPLAY` and `DISPLAY` unset) and take screenshots with `grim`. To
+  find leftovers, compare one with the same state after a resize, which draws
+  everything again. The maintainer still judges how it looks and feels.
 
 ## Conventions
 

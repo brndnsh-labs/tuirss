@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"strconv"
 	"strings"
@@ -15,8 +16,10 @@ import (
 	"github.com/brndnsh-labs/tuirss/internal/backend"
 	"github.com/brndnsh-labs/tuirss/internal/format"
 	"github.com/brndnsh-labs/tuirss/internal/fulltext"
+	"github.com/brndnsh-labs/tuirss/internal/images"
 	"github.com/brndnsh-labs/tuirss/internal/local"
 	"github.com/brndnsh-labs/tuirss/internal/opml"
+	"github.com/brndnsh-labs/tuirss/internal/paths"
 	"github.com/brndnsh-labs/tuirss/internal/store"
 	"github.com/brndnsh-labs/tuirss/internal/tui"
 )
@@ -49,10 +52,20 @@ func cmdTUI(ctx context.Context, a *app, args []string) error {
 		FullText:        fulltext.New(),
 		NoImages:        os.Getenv("TUIRSS_IMAGES") == "0",
 		NoAnimations:    !a.cfg.Animations,
+		PreloadImages:   a.cfg.PreloadImages,
 		Notify:          a.cfg.Notifications,
 		Compact:         a.cfg.CompactList,
 		KeepRead:        a.cfg.KeepRead(),
 		Connector:       connector{cfgPath: a.cfgPath, store: a.store},
+	}
+	if !opts.NoImages {
+		disk := images.NewDisk(paths.ImageDir(), a.cfg.ImageCacheBytes())
+		go func() { // the limit may be lower than last time
+			if err := disk.Trim(); err != nil {
+				slog.Warn("couldn't trim the image cache", "err", err)
+			}
+		}()
+		opts.ImageDisk = disk
 	}
 	if a.cfg.Local.Enabled {
 		opts.Import = a.importOPML

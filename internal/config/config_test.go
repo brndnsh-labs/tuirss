@@ -49,6 +49,16 @@ func TestPartialOverridesKeepDefaults(t *testing.T) {
 	}
 }
 
+func TestImageCache(t *testing.T) {
+	cfg, err := Load(write(t, "preload_images = false\nimage_cache_mb = 50\n"))
+	if err != nil || cfg.PreloadImages || cfg.ImageCacheBytes() != 50<<20 {
+		t.Errorf("got %+v, %v", cfg, err)
+	}
+	if _, err := Load(write(t, "image_cache_mb = -1")); err == nil {
+		t.Error("a negative size should be refused")
+	}
+}
+
 func TestKeepRead(t *testing.T) {
 	for body, want := range map[string]time.Duration{
 		"":                    180 * 24 * time.Hour,

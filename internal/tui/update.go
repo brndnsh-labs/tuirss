@@ -31,12 +31,14 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.Width == m.width && msg.Height == m.height {
 			break // the answer to the check below: nothing new
 		}
+		m.resizing = m.width != 0 // the first size isn't a change
 		m.width, m.height = msg.Width, msg.Height
 		m.resizes++
 		n := m.resizes
 		m.do(tea.Tick(resizeSettle, func(time.Time) tea.Msg { return resizeSettledMsg{n} }))
 	case resizeSettledMsg:
 		if msg.n == m.resizes {
+			m.resizing = false
 			// A resize during startup can be missed, so ask for the size too.
 			m.do(tea.Sequence(tea.Raw(resetScrollRegion), tea.ClearScreen, tea.RequestWindowSize))
 		}
@@ -78,6 +80,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.animStep()
 	case imageLoadedMsg:
 		m.imageLoaded(msg)
+	case revealMsg:
+		m.gfx.revealing, m.gfx.revealNow = false, true
+	case restedMsg:
+		m.gotRest(msg)
+	case nextImagesMsg:
+		m.gotNextImages(msg)
 	case tea.ImageSupportMsg:
 		m.imageSupport(msg)
 	case tea.FocusMsg:
@@ -112,6 +120,9 @@ func (m *Model) settle() {
 		m.gfx.place = m.gfx.place[:0]
 	}
 	m.ensureReader()
+	m.settleRest()
+	m.settleImages()
+	m.settleMargins()
 }
 
 func (m *Model) handleKey(msg tea.KeyPressMsg) (quit bool) {

@@ -166,3 +166,12 @@ func TestFullTextPerFeed(t *testing.T) {
 		t.Error("second E should turn the preference off")
 	}
 }
+
+func TestNextArticlesFullTextIsFetched(t *testing.T) {
+	m, _, ex := setupFullText(t)
+	m.items[1].FeedFullText = true // as in a list of several feeds
+	pressRun(m, "j")
+	if m.cursor != 0 || ex.count() != 1 {
+		t.Errorf("at %d, fetched %d times", m.cursor, ex.count())
+	}
+}

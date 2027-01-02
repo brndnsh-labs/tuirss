@@ -91,6 +91,15 @@ automatically: Kitty graphics (kitty, Ghostty), iTerm2 images, or sixel (foot).
 Other terminals, such as Alacritty, show a coarser version made of colored
 blocks. Set `TUIRSS_IMAGES=0` to show `▣` placeholders instead.
 
+tuirss gets an article's images before you open it: the selected one's while
+you're in the list, and the next one's while you read. The sites they're on can
+see that, even if you never open it; set `preload_images = false` in the config
+if you'd rather they didn't. (Feeds set to always show full articles have those
+fetched early too, whatever this is set to.) Images are
+also kept on disk, up to 200 MB, so they show right away next time and work
+offline. Ones you haven't looked at for 30 days are deleted. `image_cache_mb`
+changes the limit, and `0` keeps none.
+
 **Colors** come from your terminal's theme and follow it when it changes. On
 [Omarchy](https://omarchy.org), tuirss also uses the current theme's accent.
 
@@ -131,6 +140,7 @@ tuirss remove 3
 |--------|--------------------------------------|
 | Config | `~/.config/tuirss/config.toml` (a commented example is written on first run) |
 | Data   | `~/.local/share/tuirss/tuirss.db`    |
+| Images | `~/.cache/tuirss/images/` (safe to delete) |
 | Log    | `~/.local/state/tuirss/tuirss.log` (`TUIRSS_DEBUG=1` for more detail) |
 
 ## Layout
@@ -144,6 +154,7 @@ internal/neterr/    plain-language network errors
 internal/secret/    passwords from password_command or the keyring
 internal/tui/       Bubble Tea interface
 internal/render/    article HTML → styled terminal text
+internal/images/    downloading, caching and preparing images
 internal/htmltext/  HTML → plain text (search, excerpts)
 internal/store/     SQLite cache (the UI reads only from here)
 internal/opml/      OPML import/export

@@ -36,6 +36,8 @@
 - [x] Add, rename, move and remove FreshRSS feeds from inside the TUI
 - [x] Lists load more articles as you scroll, however many there are
 - [x] Old read articles are cleaned up (`keep_read_days`)
+- [x] Images are ready when you open an article: the selected and next one's
+      are preloaded, and they're cached on disk (`preload_images`, `image_cache_mb`)
 - Rename, edit and remove accounts from inside the TUI
 - `:` command palette (`:subscribe`, `:import`, `:unsubscribe`, …)
 - Full-screen image viewer (zoom into a comic)

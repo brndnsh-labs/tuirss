@@ -14,6 +14,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/brndnsh-labs/tuirss/internal/backend"
+	"github.com/brndnsh-labs/tuirss/internal/images"
 	"github.com/brndnsh-labs/tuirss/internal/paths"
 	"github.com/brndnsh-labs/tuirss/internal/store"
 )
@@ -26,12 +27,16 @@ type Options struct {
 	Import          ImportFunc // optional; enables i
 	Connector       Connector  // optional; enables c
 	NoImages        bool       // don't draw inline images even if the terminal can
+	PreloadImages   bool       // get the images of the article that's likely opened next
 	Notify          bool       // desktop notifications for articles that arrive while you're elsewhere
 	Compact         bool       // one line per article in the list
 	NoAnimations    bool       // no smooth scrolling or arrival highlights
 	// KeepRead is how long articles are kept after they're read, unless
 	// they're starred. Zero keeps them forever.
 	KeepRead time.Duration
+	// ImageDisk keeps downloaded images between runs. Without one they're only
+	// kept in memory.
+	ImageDisk *images.Disk
 }
 
 // Extractor fetches an article's page and returns its main content as HTML.
@@ -151,7 +156,11 @@ type Model struct {
 	// readerStale re-renders the same article in place; clearing readerKey
 	// starts it from the top.
 	readerStale bool
+	renders     int // how often it was rendered
 	links       []string
+
+	resting int64 // the article under the cursor while none is open
+	rested  bool  // it has been for a moment
 
 	showSidebar bool
 	fullscreen  bool
@@ -177,6 +186,8 @@ type Model struct {
 	notify  bool
 	blurred bool // another window has the focus
 	resizes int  // counts resizes, to redraw once they stop
+
+	resizing bool // the last resize was only just now
 
 	syncing  bool
 	loudSync bool // the user asked for this sync
@@ -218,7 +229,7 @@ func New(ctx context.Context, opts Options) *Model {
 		extractor:    opts.FullText,
 		importOPML:   opts.Import,
 		connector:    opts.Connector,
-		gfx:          newGfx(opts.NoImages),
+		gfx:          newGfx(opts),
 		animate:      !opts.NoAnimations,
 		notify:       opts.Notify,
 		compact:      opts.Compact,
@@ -574,8 +585,8 @@ func (m *Model) openAt(i int) {
 	m.setRead(i, true)
 	if m.wantFull(it) {
 		m.fetchFull(it, false)
-		m.readAhead(i)
 	}
+	m.readAhead(i)
 }
 
 func (m *Model) closeReader() {
