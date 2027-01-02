@@ -34,8 +34,17 @@ type Config struct {
 	RefreshInterval Duration `toml:"refresh_interval"`
 	// Animations turns on smooth scrolling and new-article highlights.
 	Animations bool `toml:"animations"`
+	// KeepReadDays is how long articles are kept after they're read, unless
+	// they're starred. 0 keeps them forever.
+	KeepReadDays int `toml:"keep_read_days"`
 	// CompactList shows one line per article.
 	CompactList bool `toml:"compact_list"`
+	// PreloadImages gets the images of the article that's likely opened next:
+	// the selected one or, while reading, the one after it.
+	PreloadImages bool `toml:"preload_images"`
+	// ImageCacheMB is how many megabytes of images are kept on disk. 0 keeps
+	// none.
+	ImageCacheMB int `toml:"image_cache_mb"`
 	// Notifications announces new articles on the desktop while another
 	// window has the focus.
 	Notifications bool       `toml:"notifications"`
@@ -63,7 +72,10 @@ type FreshRSS struct {
 func Default() Config {
 	return Config{
 		RefreshInterval: Duration{30 * time.Minute},
+		KeepReadDays:    180,
 		Animations:      true,
+		PreloadImages:   true,
+		ImageCacheMB:    200,
 		Local: Local{
 			Enabled:     true,
 			Concurrency: 8,
@@ -96,10 +108,24 @@ func Load(path string) (Config, error) {
 	return cfg, nil
 }
 
+// KeepRead is KeepReadDays as a duration.
+func (c Config) KeepRead() time.Duration {
+	return time.Duration(c.KeepReadDays) * 24 * time.Hour
+}
+
+// ImageCacheBytes is ImageCacheMB in bytes.
+func (c Config) ImageCacheBytes() int64 { return int64(c.ImageCacheMB) << 20 }
+
 func (c Config) Validate() error {
 	var errs []error
 	if c.RefreshInterval.Duration < time.Minute {
 		errs = append(errs, errors.New("refresh_interval must be at least 1m"))
+	}
+	if c.KeepReadDays < 0 {
+		errs = append(errs, errors.New("keep_read_days can't be negative (0 keeps articles forever)"))
+	}
+	if c.ImageCacheMB < 0 {
+		errs = append(errs, errors.New("image_cache_mb can't be negative (0 keeps no images on disk)"))
 	}
 	if c.Local.Concurrency < 1 || c.Local.Concurrency > 64 {
 		errs = append(errs, errors.New("local.concurrency must be between 1 and 64"))
@@ -138,12 +164,25 @@ const Example = `# tuirss configuration
 # How often to refresh feeds while tuirss is running.
 refresh_interval = "30m"
 
+# Delete articles this many days after you read them. Unread and starred ones
+# are always kept. 0 keeps everything.
+keep_read_days = 180
+
 # Smooth scrolling and a brief highlight for newly arrived articles.
 animations = true
 
 # Fit more headlines on screen, with one line each. Press d to switch while
 # reading.
 compact_list = false
+
+# Get the images of the selected article, and of the next one while you read, so
+# they're there when you open it. Sites can see that, even if you never do.
+preload_images = true
+
+# Keep up to this many megabytes of images on disk, so they show right away next
+# time and work offline. Ones that weren't shown for 30 days are deleted.
+# 0 keeps none.
+image_cache_mb = 200
 
 # Desktop notifications for articles that arrive while tuirss is open but you're
 # in another window. Needs a terminal that supports them (foot, Ghostty, kitty,

@@ -39,34 +39,103 @@ func (m *Model) ensureReader() {
 		return
 	}
 	sameItem := strings.HasPrefix(m.readerKey, fmt.Sprintf("%d:", m.open.ID))
-	m.stopScroll() // the content is changing under it
-	y := m.reader.YOffset()
+	if !sameItem {
+		m.gfx.forget() // it may have been loading another article's images
+	}
 	content, links := m.article(*m.open, l.readerW, l.readerH)
+	old, y := m.reader.GetContent(), m.reader.YOffset()
 	m.reader.SetContent(content)
 	m.links = links
 	m.readerKey, m.readerStale = key, false
-	if sameItem {
-		m.reader.SetYOffset(y)
-	} else {
+	m.renders++
+	if !sameItem {
+		m.scroll = scrollAnim{}
 		m.reader.GotoTop()
+		return
+	}
+	moved := 0
+	if y > 0 {
+		moved = samePlace(old, content, y, m.reader.Height()) - y
+	}
+	m.reader.SetYOffset(y + moved)
+	if s := &m.scroll; s.active { // go on from there
+		s.pos += float64(moved)
+		s.target = clamp(s.target+moved, 0, m.maxScroll())
 	}
 }
+
+// samePlace finds the line that has to be at the top of the pane for the text
+// in it to stay where it is, after lines were added or removed above it (as
+// when an image arrives). top is the line that was there, and h the pane's
+// height.
+func samePlace(old, now string, top, h int) int {
+	was, is := strings.Split(ansi.Strip(old), "\n"), strings.Split(ansi.Strip(now), "\n")
+	// find looks for a line of the old text, and says where that puts the top.
+	find := func(i int) (int, bool) {
+		line := was[i]
+		if t := strings.TrimSpace(line); t == "" || strings.HasPrefix(t, "▣") {
+			return 0, false
+		}
+		// The same text may be there more than once, so go by which one it is.
+		nth := 0
+		for _, l := range was[:i] {
+			if l == line {
+				nth++
+			}
+		}
+		for j, l := range is {
+			if l != line {
+				continue
+			}
+			if nth == 0 {
+				return max(j-(i-top), 0), true
+			}
+			nth--
+		}
+		return 0, false
+	}
+	for i := top; i < min(top+h, len(was)); i++ {
+		if y, ok := find(i); ok {
+			return y
+		}
+	}
+	// It's all picture, so go by the text above it.
+	for i := min(top, len(was)) - 1; i >= 0; i-- {
+		if y, ok := find(i); ok {
+			return y
+		}
+	}
+	// The lines are broken differently, so go by how far down it was.
+	return top * len(is) / max(len(was), 1)
+}
+
+// articleBody is the HTML to show for an article, and whether that's its
+// extracted full text.
+func (m *Model) articleBody(it store.Item) (body string, full bool) {
+	switch {
+	case m.extractor != nil && it.URL != "" && m.wantFull(it) && it.FullContent != "":
+		return it.FullContent, true
+	case hasContent(it.Content):
+		return it.Content, false
+	}
+	return it.Summary, false
+}
+
+// bodyKey tells apart articles, and versions of the same one.
+func bodyKey(it store.Item, body string) string { return fmt.Sprintf("%d:%d", it.ID, len(body)) }
 
 func (m *Model) article(it store.Item, w, bodyH int) (string, []string) {
 	left, measure := column(w)
 	m.gfx.place = m.gfx.place[:0]
+	clear(m.gfx.shown)
 	var b strings.Builder
 
-	body := it.Content
-	if !hasContent(body) {
-		body = it.Summary
-	}
+	body, isFull := m.articleBody(it)
 	full := m.wantFull(it)
 	var banner string
 	switch {
 	case m.extractor == nil || it.URL == "":
-	case full && it.FullContent != "":
-		body = it.FullContent
+	case isFull:
 		banner = m.st.key.Render("◆") + m.st.muted.Render(" full article from "+hostOf(it.URL)+" · ") +
 			m.st.key.Render("e") + m.st.muted.Render(" feed version")
 	case full && m.fetching[it.ID]:
@@ -102,7 +171,7 @@ func (m *Model) article(it store.Item, w, bodyH int) (string, []string) {
 		b.WriteString("\n")
 	} else {
 		res := render.Render(body, measure, it.URL, m.st.render, m.imageFunc(measure, bodyH, it.URL))
-		m.placeImages(res, strings.Count(b.String(), "\n"), measure, bodyH)
+		m.placeImages(res, strings.Count(b.String(), "\n"), measure, bodyH, it.URL)
 		b.WriteString(res.Body)
 		links = res.Links
 	}
@@ -196,7 +265,9 @@ const logo = "▀█▀ █ █ █ █▀█ █▀ █▀\n █  █▄█ █
 
 func (m *Model) viewReader(w, h int) []string {
 	if m.open != nil {
-		return block(m.reader.View(), w, h)
+		rows := block(m.reader.View(), w, h)
+		m.markMargins(rows, w)
+		return rows
 	}
 	// Nothing open: a splash with a summary of the current account.
 	unread := m.unreadByAcct[m.account().ID]

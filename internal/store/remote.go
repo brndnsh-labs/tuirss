@@ -241,8 +241,10 @@ func (s *Store) ApplyRemoteState(ctx context.Context, accountID string, unread, 
 	}
 	const scope = `remote_id != '' AND feed_id IN (SELECT id FROM feeds WHERE account_id = ?)`
 	if _, err := tx.ExecContext(ctx, `
-		UPDATE items SET is_read = (remote_id NOT IN (SELECT id FROM temp.sync_unread))
-		WHERE `+scope+` AND id NOT IN (SELECT item_id FROM outbox WHERE flag = 'read')`, accountID); err != nil {
+		UPDATE items SET
+			read_at = CASE WHEN is_read = 0 AND remote_id NOT IN (SELECT id FROM temp.sync_unread) THEN ? ELSE read_at END,
+			is_read = (remote_id NOT IN (SELECT id FROM temp.sync_unread))
+		WHERE `+scope+` AND id NOT IN (SELECT item_id FROM outbox WHERE flag = 'read')`, time.Now().Unix(), accountID); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `

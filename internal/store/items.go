@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -32,7 +33,8 @@ type Item struct {
 }
 
 // UpsertItems inserts new items and refreshes the text of existing ones, matched
-// by (feed, GUID). Read and starred state of existing items is never touched.
+// by (feed, GUID). Read and starred state of existing items is never touched,
+// and items that were cleaned up are left out.
 // It returns how many items were new.
 func (s *Store) UpsertItems(ctx context.Context, feedID int64, items []Item) (int, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -46,10 +48,15 @@ func (s *Store) UpsertItems(ctx context.Context, feedID int64, items []Item) (in
 		return 0, err
 	}
 	defer exists.Close()
+	cleaned, err := tx.PrepareContext(ctx, `SELECT 1 FROM cleaned WHERE feed_id = ? AND guid = ?`)
+	if err != nil {
+		return 0, err
+	}
+	defer cleaned.Close()
 	upsert, err := tx.PrepareContext(ctx, `
 		INSERT INTO items (feed_id, guid, remote_id, url, title, author, summary, content,
-		                   published_at, updated_at, fetched_at, is_read, is_starred)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		                   published_at, updated_at, fetched_at, is_read, is_starred, read_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (feed_id, guid) DO UPDATE SET
 			remote_id    = CASE WHEN excluded.remote_id != '' THEN excluded.remote_id ELSE items.remote_id END,
 			url          = excluded.url,
@@ -77,15 +84,28 @@ func (s *Store) UpsertItems(ctx context.Context, feedID int64, items []Item) (in
 		if err != nil && !isNew {
 			return 0, err
 		}
+		if isNew {
+			err := cleaned.QueryRowContext(ctx, feedID, it.GUID).Scan(&one)
+			if err == nil {
+				continue // read and cleaned up long ago, though the feed still lists it
+			}
+			if !errors.Is(err, sql.ErrNoRows) {
+				return 0, err
+			}
+		}
 		published := it.PublishedAt
 		if published.IsZero() && isNew {
 			published = now // undated items sort as "first seen"
+		}
+		var readAt int64
+		if it.Read {
+			readAt = now.Unix()
 		}
 		var id int64
 		var full string
 		if err := upsert.QueryRowContext(ctx, feedID, it.GUID, it.RemoteID, it.URL, it.Title, it.Author,
 			it.Summary, it.Content, toUnix(published), toUnix(it.UpdatedAt), now.Unix(),
-			boolInt(it.Read), boolInt(it.Starred)).Scan(&id, &full); err != nil {
+			boolInt(it.Read), boolInt(it.Starred), readAt).Scan(&id, &full); err != nil {
 			return 0, err
 		}
 		body := it.Content
@@ -116,6 +136,19 @@ type ItemQuery struct {
 	Search string
 	Limit  int // default 200
 	Offset int
+	// Before keeps only items further down the list than this position, and
+	// Through only those up to and including it.
+	Before, Through *Position
+}
+
+// Position is where an item comes in a list, which is newest first.
+type Position struct{ published, id int64 }
+
+func (it Item) Position() Position { return Position{toUnix(it.PublishedAt), it.ID} }
+
+// After reports whether p is further down the list than o.
+func (p Position) After(o Position) bool {
+	return p.published < o.published || p.published == o.published && p.id < o.id
 }
 
 func placeholders(n int) string {
@@ -151,10 +184,10 @@ func (q ItemQuery) where() (string, []any) {
 		if len(q.IncludeIDs) == 0 {
 			conds = append(conds, "i.is_read = 0")
 		} else {
-			conds = append(conds, "(i.is_read = 0 OR i.id IN ("+placeholders(len(q.IncludeIDs))+"))")
-			for _, id := range q.IncludeIDs {
-				args = append(args, id)
-			}
+			// As one argument, since there may be more than SQLite allows.
+			ids, _ := json.Marshal(q.IncludeIDs)
+			conds = append(conds, "(i.is_read = 0 OR i.id IN (SELECT value FROM json_each(?)))")
+			args = append(args, string(ids))
 		}
 	}
 	if fq := ftsQuery(q.Search); fq != "" {
@@ -163,6 +196,14 @@ func (q ItemQuery) where() (string, []any) {
 	}
 	if q.StarredOnly {
 		conds = append(conds, "i.is_starred = 1")
+	}
+	if q.Before != nil {
+		conds = append(conds, "(i.published_at, i.id) < (?, ?)")
+		args = append(args, q.Before.published, q.Before.id)
+	}
+	if q.Through != nil {
+		conds = append(conds, "(i.published_at, i.id) >= (?, ?)")
+		args = append(args, q.Through.published, q.Through.id)
 	}
 	if len(conds) == 0 {
 		return "", nil
@@ -219,21 +260,25 @@ func (s *Store) Item(ctx context.Context, id int64) (Item, error) {
 // SetRead changes an item's read state. For synced accounts the change is
 // also queued for the next push.
 func (s *Store) SetRead(ctx context.Context, id int64, read bool) error {
-	return s.setFlag(ctx, "is_read", FlagRead, id, read)
+	return s.setFlag(ctx, FlagRead, id, read)
 }
 
 // SetStarred changes an item's starred state, queueing it like SetRead.
 func (s *Store) SetStarred(ctx context.Context, id int64, starred bool) error {
-	return s.setFlag(ctx, "is_starred", FlagStarred, id, starred)
+	return s.setFlag(ctx, FlagStarred, id, starred)
 }
 
-func (s *Store) setFlag(ctx context.Context, col, flag string, id int64, v bool) error {
+func (s *Store) setFlag(ctx context.Context, flag string, id int64, v bool) error {
+	set, args := `is_starred = ?`, []any{boolInt(v), id}
+	if flag == FlagRead {
+		set, args = `is_read = ?, read_at = ?`, []any{boolInt(v), time.Now().Unix(), id}
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	res, err := tx.ExecContext(ctx, `UPDATE items SET `+col+` = ? WHERE id = ?`, boolInt(v), id)
+	res, err := tx.ExecContext(ctx, `UPDATE items SET `+set+` WHERE id = ?`, args...)
 	if err != nil {
 		return err
 	}
@@ -277,11 +322,12 @@ func (s *Store) MarkAllRead(ctx context.Context, q ItemQuery) (int64, error) {
 	}
 	for rest := ids; len(rest) > 0; {
 		n := min(len(rest), 500)
-		chunk := make([]any, n)
+		chunk := make([]any, n+1)
+		chunk[0] = time.Now().Unix()
 		for i, id := range rest[:n] {
-			chunk[i] = id
+			chunk[i+1] = id
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE items SET is_read = 1 WHERE id IN (`+placeholders(n)+`)`, chunk...); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE items SET is_read = 1, read_at = ? WHERE id IN (`+placeholders(n)+`)`, chunk...); err != nil {
 			return 0, err
 		}
 		rest = rest[n:]

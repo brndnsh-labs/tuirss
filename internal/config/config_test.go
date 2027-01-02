@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -29,8 +30,12 @@ func TestMissingFileUsesDefaults(t *testing.T) {
 }
 
 func TestExampleParses(t *testing.T) {
-	if _, err := Load(write(t, Example)); err != nil {
+	cfg, err := Load(write(t, Example))
+	if err != nil {
 		t.Fatalf("example config should load: %v", err)
+	}
+	if !reflect.DeepEqual(cfg, Default()) {
+		t.Errorf("the example says %+v, but the defaults are %+v", cfg, Default())
 	}
 }
 
@@ -41,6 +46,31 @@ func TestPartialOverridesKeepDefaults(t *testing.T) {
 	}
 	if cfg.Local.Concurrency != 2 || cfg.Local.Timeout.Duration != 20*time.Second || !cfg.Local.Enabled {
 		t.Fatalf("got %+v", cfg.Local)
+	}
+}
+
+func TestImageCache(t *testing.T) {
+	cfg, err := Load(write(t, "preload_images = false\nimage_cache_mb = 50\n"))
+	if err != nil || cfg.PreloadImages || cfg.ImageCacheBytes() != 50<<20 {
+		t.Errorf("got %+v, %v", cfg, err)
+	}
+	if _, err := Load(write(t, "image_cache_mb = -1")); err == nil {
+		t.Error("a negative size should be refused")
+	}
+}
+
+func TestKeepRead(t *testing.T) {
+	for body, want := range map[string]time.Duration{
+		"":                    180 * 24 * time.Hour,
+		"keep_read_days = 30": 30 * 24 * time.Hour,
+		"keep_read_days = 0":  0,
+	} {
+		if cfg, err := Load(write(t, body)); err != nil || cfg.KeepRead() != want {
+			t.Errorf("%q: %v, %v; want %v", body, cfg.KeepRead(), err, want)
+		}
+	}
+	if _, err := Load(write(t, "keep_read_days = -1")); err == nil {
+		t.Error("a negative number should be refused")
 	}
 }
 

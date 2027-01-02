@@ -28,8 +28,12 @@ func DataDir() string { return dir("XDG_DATA_HOME", ".local", "share") }
 // StateDir holds logs and other disposable state (~/.local/state/tuirss).
 func StateDir() string { return dir("XDG_STATE_HOME", ".local", "state") }
 
+// CacheDir holds things that can be downloaded again (~/.cache/tuirss).
+func CacheDir() string { return dir("XDG_CACHE_HOME", ".cache") }
+
 func ConfigFile() string { return filepath.Join(ConfigDir(), "config.toml") }
 func DBFile() string     { return filepath.Join(DataDir(), "tuirss.db") }
+func ImageDir() string   { return filepath.Join(CacheDir(), "images") }
 func LogFile() string    { return filepath.Join(StateDir(), "tuirss.log") }
 
 // OmarchyColors is the palette of the desktop's current theme on Omarchy

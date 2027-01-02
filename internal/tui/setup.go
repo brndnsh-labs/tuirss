@@ -48,7 +48,7 @@ type setupOption struct {
 
 func (m *Model) setupOptions() []setupOption {
 	var out []setupOption
-	if m.subscriber != nil {
+	if _, ok := m.manager(); ok {
 		out = append(out, setupOption{"a", "Add a feed", "from any site's address", m.askSubscribe})
 	}
 	if m.importOPML != nil {

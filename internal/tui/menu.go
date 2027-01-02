@@ -135,7 +135,7 @@ func (m *Model) feedItems() []menuItem {
 	if m.onAccount {
 		return items
 	}
-	local := m.account().Kind == store.KindLocal
+	_, managed := m.manager()
 	switch m.view.kind {
 	case sideFolder:
 		if f, ok := m.selectedFolder(); ok {
@@ -145,11 +145,11 @@ func (m *Model) feedItems() []menuItem {
 			}
 			items = append(items, menuItem{key: "x", label: fold})
 		}
-		if local {
+		if managed {
 			items = append(items, menuItem{key: "R", label: "Rename…"})
 		}
 	case sideFeed:
-		if local {
+		if managed {
 			items = append(items, menuItem{key: "R", label: "Rename or move…"}, menuItem{key: "D", label: "Unsubscribe…"})
 		}
 	}
@@ -158,13 +158,15 @@ func (m *Model) feedItems() []menuItem {
 
 func (m *Model) subscriptionItems() []menuItem {
 	var items []menuItem
-	if _, ok := m.localAccount(); ok {
-		if m.subscriber != nil {
-			items = append(items, menuItem{key: "a", label: "Add a feed…"})
+	if _, ok := m.manager(); ok {
+		items = append(items, menuItem{key: "a", label: "Add a feed…"})
+	}
+	if _, ok := m.localAccount(); ok && m.importOPML != nil {
+		label := "Import feeds from a file…"
+		if m.account().Kind != store.KindLocal { // that's the only place they go
+			label = "Import a file of feeds to Local…"
 		}
-		if m.importOPML != nil {
-			items = append(items, menuItem{key: "i", label: "Import feeds from a file…"})
-		}
+		items = append(items, menuItem{key: "i", label: label})
 	}
 	if m.connector != nil {
 		items = append(items, menuItem{key: "c", label: "Connect FreshRSS…"})

@@ -1,6 +1,7 @@
 package render
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -86,14 +87,14 @@ func TestReadingMinutes(t *testing.T) {
 func TestImagePlacements(t *testing.T) {
 	src := `<p>Before</p><p><a href="/big"><img src="/comic.png" alt="Comic"></a></p>` +
 		`<img src="/pixel.gif"><p>Middle <img src="/loading.jpg" alt="Soon"> text</p><p>After</p>`
-	fn := func(src, alt string) int {
+	fn := func(img Image) (int, bool) {
 		switch {
-		case strings.HasSuffix(src, "comic.png"):
-			return 4
-		case strings.HasSuffix(src, "pixel.gif"):
-			return -1
+		case strings.HasSuffix(img.Src, "comic.png"):
+			return 4, false
+		case strings.HasSuffix(img.Src, "pixel.gif"):
+			return -1, false
 		}
-		return 0
+		return 0, false
 	}
 	res := Render(src, 40, "https://x.example/post", Styles{}, fn)
 	lines := strings.Split(ansi.Strip(res.Body), "\n")
@@ -127,7 +128,7 @@ func TestImageTitleCaption(t *testing.T) {
 	if !strings.Contains(out, "▣ Voyager Crash") || !strings.Contains(out, "The probe is fine; it's the rest of us.") {
 		t.Errorf("placeholder + caption expected:\n%s", out)
 	}
-	res := Render(xkcd, 60, "", Styles{}, func(string, string) int { return 3 })
+	res := Render(xkcd, 60, "", Styles{}, func(Image) (int, bool) { return 3, false })
 	lines := strings.Split(ansi.Strip(res.Body), "\n")
 	if len(res.Images) != 1 || !strings.Contains(lines[res.Images[0].Line+4], "The probe is fine") {
 		t.Errorf("caption should follow the image after a blank line:\n%q", lines)
@@ -139,8 +140,32 @@ func TestDrawnImageCaptionsEvenWhenTitleIsAlt(t *testing.T) {
 	if out, _ := plain(t, src, 60); strings.Count(out, "Same joke") != 1 {
 		t.Errorf("placeholder shouldn't repeat itself:\n%s", out)
 	}
-	res := Render(src, 60, "", Styles{}, func(string, string) int { return 2 })
+	res := Render(src, 60, "", Styles{}, func(Image) (int, bool) { return 2, false })
 	if !strings.Contains(ansi.Strip(res.Body), "Same joke") {
 		t.Error("a drawn image hides its alt text, so the title should be the caption")
+	}
+}
+
+func TestImageSizes(t *testing.T) {
+	src := `<p>a</p><img src="a.png" width="640px" height="480" alt="A cat">` +
+		`<img src="b.png" width="100%"><img src="t.gif" width="1" height="1"><img src="/b.png">`
+	var got []Image
+	res := Render(src, 40, "https://blog.example/", Styles{}, func(img Image) (int, bool) {
+		got = append(got, img)
+		return 3, len(got) == 1
+	})
+	want := []Image{
+		{"https://blog.example/a.png", "A cat", 640, 480},
+		{"https://blog.example/b.png", "", 0, 0},
+		{"https://blog.example/b.png", "", 0, 0},
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %+v, want %+v (and never the tracking pixel)", got, want)
+	}
+	if want := "a\n\n▣ A cat\n\n\n\n\n\n\n\n\n\n\n"; ansi.Strip(res.Body) != want {
+		t.Errorf("body = %q, want %q", res.Body, want)
+	}
+	if got := Images(src, "https://blog.example/"); !slices.Equal(got, []string{"https://blog.example/a.png", "https://blog.example/b.png"}) {
+		t.Errorf("Images = %v", got)
 	}
 }

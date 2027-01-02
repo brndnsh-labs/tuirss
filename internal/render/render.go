@@ -2,8 +2,10 @@
 package render
 
 import (
+	"cmp"
 	"fmt"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -32,15 +34,34 @@ type Result struct {
 	Images []Placement // space reserved for images, in Body line numbers
 }
 
-// ImageFunc decides how an image appears: return n > 0 to reserve n blank
+// Image is an image in an article.
+type Image struct {
+	Src, Alt string
+	W, H     int // in pixels, as far as the HTML says, else 0
+}
+
+// ImageFunc decides how an image appears: return rows > 0 to reserve that many
 // lines for it to be drawn into, 0 for a text placeholder, or < 0 to leave it
-// out entirely (tracking pixels, icons).
-type ImageFunc func(src, alt string) int
+// out entirely (icons, say). An image that's still loading gets its placeholder
+// inside the reserved space.
+type ImageFunc func(img Image) (rows int, loading bool)
 
 // Placement is where an image goes: Rows blank lines starting at Line.
 type Placement struct {
 	Line, Rows int
 	Src, Alt   string
+}
+
+// Images lists the images Render would show, in order.
+func Images(src, base string) []string {
+	var out []string
+	Render(src, 80, base, Styles{}, func(img Image) (int, bool) {
+		if !slices.Contains(out, img.Src) {
+			out = append(out, img.Src)
+		}
+		return -1, false
+	})
+	return out
 }
 
 // HTML renders src (an HTML fragment or plain text) at the given width.
@@ -187,11 +208,15 @@ func (r *renderer) element(n *html.Node) bool {
 		r.spaced = false
 	case atom.Img:
 		alt := strings.TrimSpace(attr(n, "alt"))
+		w, h := pixels(attr(n, "width")), pixels(attr(n, "height"))
+		if w > 0 && h > 0 && min(w, h) <= 2 {
+			return true // a tracking pixel or a spacer: don't even load it
+		}
 		// The title (xkcd's hover text) becomes a caption under drawn images,
 		// and under placeholders when it says more than the alt text does.
 		title := strings.TrimSpace(attr(n, "title"))
 		if src := r.resolve(attr(n, "src")); src != "" && r.images != nil {
-			switch rows := r.images(src, alt); {
+			switch rows, loading := r.images(Image{src, alt, w, h}); {
 			case rows < 0:
 				return true
 			case rows > 0:
@@ -199,7 +224,11 @@ func (r *renderer) element(n *html.Node) bool {
 				r.gap = true
 				r.emit() // settle any owed gap first
 				r.placed = append(r.placed, Placement{Line: r.lines, Rows: rows, Src: src, Alt: alt})
-				for range rows {
+				for i := range rows {
+					if loading && i == 0 {
+						label := strings.Join(strings.Fields("▣ "+cmp.Or(alt, "image")), " ")
+						r.out.WriteString(r.st.Muted.Render(ansi.Truncate(label, r.width, "…")))
+					}
 					r.out.WriteString("\n")
 					r.lines++
 				}
@@ -465,6 +494,12 @@ func (r *renderer) resolve(href string) string {
 		return href
 	}
 	return u.String()
+}
+
+// pixels reads a width or height attribute. Percentages don't say anything.
+func pixels(s string) int {
+	n, _ := strconv.Atoi(strings.TrimSuffix(strings.TrimSpace(s), "px"))
+	return max(n, 0)
 }
 
 func attr(n *html.Node, key string) string {

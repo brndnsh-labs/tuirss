@@ -90,6 +90,16 @@ func (m *Model) layout() layout {
 	return l
 }
 
+// openLayout is the layout with an article open, even while none is.
+func (m *Model) openLayout() layout {
+	if m.open == nil {
+		feeds := m.inFeeds
+		m.open, m.inFeeds = &store.Item{}, false
+		defer func() { m.open, m.inFeeds = nil, feeds }()
+	}
+	return m.layout()
+}
+
 func (m *Model) View() tea.View {
 	var v tea.View
 	v.AltScreen = true
@@ -227,13 +237,13 @@ func (m *Model) viewHeader(w int) string {
 	var right string
 	switch {
 	case m.query != "":
-		right = plural(len(m.items), "result")
+		right = m.countItems("result")
 	case m.view.kind == sideStarred:
-		right = fmt.Sprintf("%d starred", len(m.items))
+		right = fmt.Sprintf("%d starred", m.starred)
 	case m.unreadOnly:
 		right = fmt.Sprintf("%d unread", m.count("s:"+m.view.key(), m.view.unread))
 	default:
-		right = fmt.Sprintf("all · %d articles", len(m.items))
+		right = "all · " + m.countItems("article")
 	}
 	right = m.st.headerRight.Render(right + " ")
 	// The current view's unread sparkline, when there's room for it.
@@ -245,6 +255,15 @@ func (m *Model) viewHeader(w int) string {
 		}
 	}
 	return spread(left, right, w)
+}
+
+// countItems is how many items the list has, or "1000+" if they aren't all
+// loaded.
+func (m *Model) countItems(noun string) string {
+	if m.more {
+		return fmt.Sprintf("%d+ %ss", len(m.items), noun)
+	}
+	return plural(len(m.items), noun)
 }
 
 func (m *Model) viewStatus(w int) string {
@@ -474,8 +493,10 @@ func (m *Model) viewList(w, h int) []string {
 			msg = "No matches"
 		case m.acctErr[m.account().ID] != "" && (len(m.feeds) == 0 || m.view.kind == sideAll):
 			msg = "Couldn't sync " + m.account().Name + "\n\n" + lipgloss.Wrap(m.acctErr[m.account().ID], max(w-6, 10), " ")
-		case len(m.feeds) == 0 && m.account().Kind != store.KindLocal:
+		case len(m.feeds) == 0 && m.syncing:
 			msg = "No subscriptions yet\n\nsyncing with the server…"
+		case len(m.feeds) == 0 && m.account().Kind != store.KindLocal:
+			msg = "No subscriptions yet\n\npress a to add one"
 		case len(m.feeds) == 0:
 			msg = "No feeds yet\n\npress a to add one, or import a list with\ntuirss import feeds.opml"
 		case m.view.kind == sideFeed && m.feedErr(m.view.id) != "":

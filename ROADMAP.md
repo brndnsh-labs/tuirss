@@ -33,15 +33,17 @@
       and the list above the article in half-width windows
 - [x] Get around with the arrow keys, a menu of actions (`.`), and opening an
       article's links from the keyboard
-- Manage FreshRSS subscriptions from inside the TUI
+- [x] Add, rename, move and remove FreshRSS feeds from inside the TUI
+- [x] Lists load more articles as you scroll, however many there are
+- [x] Old read articles are cleaned up (`keep_read_days`)
+- [x] Images are ready when you open an article: the selected and next one's
+      are preloaded, and they're cached on disk (`preload_images`, `image_cache_mb`)
 - Rename, edit and remove accounts from inside the TUI
 - `:` command palette (`:subscribe`, `:import`, `:unsubscribe`, …)
 - Full-screen image viewer (zoom into a comic)
 - Pipe an article to a command (`|` → `$PAGER`, summarizer, notes script)
 - Follow permanent redirects (301/308) by updating the stored feed URL
-- Item retention / pruning of old read items
 - Mouse support (wheel scrolling in the reader, click to select)
-- Load more than 1000 items per list (paging)
 - FreshRSS: first sync caches at most 3000 unread/starred articles (newest
   first); fetch older ones on demand
 - Show the number of changes waiting to sync in the status bar

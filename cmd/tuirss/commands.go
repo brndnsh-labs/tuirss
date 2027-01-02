@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"strconv"
 	"strings"
@@ -15,8 +16,10 @@ import (
 	"github.com/brndnsh-labs/tuirss/internal/backend"
 	"github.com/brndnsh-labs/tuirss/internal/format"
 	"github.com/brndnsh-labs/tuirss/internal/fulltext"
+	"github.com/brndnsh-labs/tuirss/internal/images"
 	"github.com/brndnsh-labs/tuirss/internal/local"
 	"github.com/brndnsh-labs/tuirss/internal/opml"
+	"github.com/brndnsh-labs/tuirss/internal/paths"
 	"github.com/brndnsh-labs/tuirss/internal/store"
 	"github.com/brndnsh-labs/tuirss/internal/tui"
 )
@@ -49,12 +52,22 @@ func cmdTUI(ctx context.Context, a *app, args []string) error {
 		FullText:        fulltext.New(),
 		NoImages:        os.Getenv("TUIRSS_IMAGES") == "0",
 		NoAnimations:    !a.cfg.Animations,
+		PreloadImages:   a.cfg.PreloadImages,
 		Notify:          a.cfg.Notifications,
 		Compact:         a.cfg.CompactList,
+		KeepRead:        a.cfg.KeepRead(),
 		Connector:       connector{cfgPath: a.cfgPath, store: a.store},
 	}
+	if !opts.NoImages {
+		disk := images.NewDisk(paths.ImageDir(), a.cfg.ImageCacheBytes())
+		go func() { // the limit may be lower than last time
+			if err := disk.Trim(); err != nil {
+				slog.Warn("couldn't trim the image cache", "err", err)
+			}
+		}()
+		opts.ImageDisk = disk
+	}
 	if a.cfg.Local.Enabled {
-		opts.Subscriber = a.local
 		opts.Import = a.importOPML
 	}
 	return tui.Run(ctx, opts)
@@ -97,7 +110,7 @@ func cmdRemove(ctx context.Context, a *app, args []string) error {
 			return errors.New("only local feeds can be removed from the command line")
 		}
 	} else {
-		u, nerr := local.NormalizeURL(args[0])
+		u, nerr := backend.NormalizeURL(args[0])
 		if nerr != nil {
 			return nerr
 		}
@@ -257,6 +270,11 @@ func cmdRefresh(ctx context.Context, a *app, args []string) error {
 		}
 		for _, f := range res.Failed {
 			fmt.Fprintf(a.out, "  ✗ %s: %v\n", f.Title, f.Err)
+		}
+	}
+	if keep := a.cfg.KeepRead(); keep > 0 {
+		if _, err := a.store.Cleanup(ctx, time.Now().Add(-keep)); err != nil {
+			return fmt.Errorf("cleaning up old articles: %w", err)
 		}
 	}
 	if failed {

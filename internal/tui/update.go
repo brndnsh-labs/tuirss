@@ -31,12 +31,14 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.Width == m.width && msg.Height == m.height {
 			break // the answer to the check below: nothing new
 		}
+		m.resizing = m.width != 0 // the first size isn't a change
 		m.width, m.height = msg.Width, msg.Height
 		m.resizes++
 		n := m.resizes
 		m.do(tea.Tick(resizeSettle, func(time.Time) tea.Msg { return resizeSettledMsg{n} }))
 	case resizeSettledMsg:
 		if msg.n == m.resizes {
+			m.resizing = false
 			// A resize during startup can be missed, so ask for the size too.
 			m.do(tea.Sequence(tea.Raw(resetScrollRegion), tea.ClearScreen, tea.RequestWindowSize))
 		}
@@ -64,6 +66,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case subscribedMsg:
 		m.subscribed(msg)
+	case editedMsg:
+		m.edited(msg)
 	case connectedMsg:
 		m.connected(msg)
 	case importedMsg:
@@ -76,6 +80,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.animStep()
 	case imageLoadedMsg:
 		m.imageLoaded(msg)
+	case revealMsg:
+		m.gfx.revealing, m.gfx.revealNow = false, true
+	case restedMsg:
+		m.gotRest(msg)
+	case nextImagesMsg:
+		m.gotNextImages(msg)
 	case tea.ImageSupportMsg:
 		m.imageSupport(msg)
 	case tea.FocusMsg:
@@ -99,15 +109,20 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, tea.Batch(cmds...)
 }
 
-// settle re-renders the reader if needed and keeps cursors in range.
+// settle re-renders the reader if needed, keeps cursors in range and loads
+// more of the list when it's running out.
 func (m *Model) settle() {
 	m.cursor = clamp(m.cursor, 0, max(len(m.items)-1, 0))
 	m.sideCursor = clamp(m.sideCursor, 0, max(len(m.side)-1, 0))
+	m.loadMore()
 	if m.open == nil {
 		m.fullscreen = false
 		m.gfx.place = m.gfx.place[:0]
 	}
 	m.ensureReader()
+	m.settleRest()
+	m.settleImages()
+	m.settleMargins()
 }
 
 func (m *Model) handleKey(msg tea.KeyPressMsg) (quit bool) {
@@ -391,9 +406,11 @@ func (m *Model) searchKey(msg tea.KeyPressMsg) {
 		m.search.Blur()
 		return
 	case "down", "ctrl+n":
+		m.closeReader() // the cursor is leaving the open article
 		m.cursor++
 		return
 	case "up", "ctrl+p":
+		m.closeReader()
 		m.cursor--
 		return
 	}

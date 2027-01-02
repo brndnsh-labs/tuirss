@@ -43,8 +43,7 @@ func setupEmpty(t *testing.T, withLocal bool) (*Model, *store.Store, *fakeConnec
 	conn := &fakeConnector{st: st}
 	opts := Options{Store: st, Connector: conn}
 	if withLocal {
-		opts.Backends = []backend.Backend{fakeBackend{id: "local"}}
-		opts.Subscriber = &fakeSubscriber{st: st}
+		opts.Backends = []backend.Backend{&fakeManager{fakeBackend: fakeBackend{id: "local"}, st: st}}
 		opts.Import = func(ctx context.Context, path string) (int, int, error) {
 			switch path {
 			case "/missing.opml":
@@ -108,6 +107,7 @@ func TestWelcome(t *testing.T) {
 		t.Errorf("after adding a feed:\n%s", out)
 	}
 	press(m, "D", "y")
+	finishUnsubscribe(t, m)
 	if !m.welcoming() {
 		t.Error("should welcome again once every feed is gone")
 	}
